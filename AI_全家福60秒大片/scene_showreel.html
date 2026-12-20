@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>AI All-Stars 60s Showreel — Transitions, Opener &amp; Grand Finale Engine</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        snapOut:    makeAECurve(0, 100),   // 爆裂弹出 / 转场入镜极速落位
+        whipIn:     makeAECurve(88, 0),    // 转场离镜冲峰加速（峰速交接！）
+        peak90:     makeAECurve(90, 0),    // 终极蓄能冲峰
+        glideOut:   makeAECurve(14, 100),  // 终幕 2×5 十强卡片丝滑滑入
+        pullBack:   makeAECurve(24, 100),  // Seed 无缝后拉归入 10 号展位
+        softSettle: makeAECurve(58, 100),  // 扫光与柔和融合
+        wordReveal: makeAECurve(15, 100),  // 标题破线浮起
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      const W = 1920;
+      const H = 1080;
+
+      const BRANDS = [
+        { id: "chatgpt",  name: "ChatGPT",        accent: "#10A37F", accent2: "#141416" },
+        { id: "claude",   name: "Claude",         accent: "#D97757", accent2: "#E89578" },
+        { id: "gemini",   name: "Gemini",         accent: "#4285F4", accent2: "#9B72CB" },
+        { id: "grok",     name: "Grok",           accent: "#0B0C0F", accent2: "#6D7686" },
+        { id: "deepseek", name: "DeepSeek",       accent: "#4D6BFE", accent2: "#7A92FF" },
+        { id: "qwen",     name: "Qwen",           accent: "#082DFF", accent2: "#615CED" },
+        { id: "kimi",     name: "Kimi",           accent: "#1783FF", accent2: "#0D0E12" },
+        { id: "glm",      name: "GLM",            accent: "#3859FF", accent2: "#111216" },
+        { id: "minimax",  name: "MiniMax",        accent: "#E2167E", accent2: "#FE603C" },
+        { id: "seed",     name: "ByteDance Seed", accent: "#00C8D2", accent2: "#325AB4" },
+      ];
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      const lockupImgs = [];     // 10 crisp 1920x1080 lockup Image elements
+      const lockupBBoxes = [];   // Measured tight optical bounding boxes of each lockup
+      const introImgs = {};      // Map brandId -> array of 24 Image elements (f_00..f_23)
+
+      function loadImage(url) {
+        return new Promise((res, rej) => {
+          const img = new Image();
+          img.onload = () => res(img);
+          img.onerror = () => rej(new Error("Failed to load " + url));
+          img.src = url;
+        });
+      }
+
+      // 自动扫描每张 1920x1080 定格图的精确非白视觉包围盒，保证 2×5 全家福墙绝对光学齐平！
+      function measureLockupBBox(img) {
+        const sc = document.createElement("canvas");
+        sc.width = 960;
+        sc.height = 540;
+        const sctx = sc.getContext("2d");
+        sctx.drawImage(img, 0, 0, 960, 540);
+        const data = sctx.getImageData(0, 0, 960, 540).data;
+        let minX = 960, minY = 540, maxX = 0, maxY = 0;
+        for (let y = 0; y < 540; y++) {
+          for (let x = 0; x < 960; x++) {
+            const idx = (y * 960 + x) * 4;
+            if (data[idx] < 248 || data[idx + 1] < 248 || data[idx + 2] < 248) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        // Convert back to 1920x1080 coordinates
+        return {
+          x0: minX * 2,
+          y0: minY * 2,
+          x1: (maxX + 1) * 2,
+          y1: (maxY + 1) * 2,
+          cx: (minX + maxX + 1),
+          cy: (minY + maxY + 1),
+          w: (maxX - minX + 1) * 2,
+          h: (maxY - minY + 1) * 2,
+        };
+      }
+
+      async function preloadAll() {
+        for (const b of BRANDS) {
+          const lImg = await loadImage(`assets/lockups/${b.id}.png`);
+          lockupImgs.push(lImg);
+          lockupBBoxes.push(measureLockupBBox(lImg));
+
+          const arr = [];
+          for (let k = 0; k < 24; k++) {
+            const fn = String(k).padStart(2, "0");
+            arr.push(await loadImage(`assets/intros/${b.id}/f_${fn}.png`));
+          }
+          introImgs[b.id] = arr;
+        }
+        window.__ASSETS_READY__ = true;
+      }
+
+      function drawRoundedRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.lineTo(x + w - r, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + r);
+        c.lineTo(x + w, y + h - r);
+        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        c.lineTo(x + r, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - r);
+        c.lineTo(x, y + r);
+        c.quadraticCurveTo(x, y, x + r, y);
+        c.closePath();
+      }
+
+      function drawHexagon(c, cx, cy, r, rot) {
+        c.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = rot + (i * Math.PI) / 3;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) c.moveTo(x, y);
+          else c.lineTo(x, y);
+        }
+        c.closePath();
+      }
+
+      // 将完整 1920x1080 图像绕中心进行缩放/旋转/位移绘制，白底透明融合 (multiply) 确保纯白零灰边！
+      function drawBrandLayer(c, img, dx, dy, scale, rotRad, alpha) {
+        if (alpha <= 0.002) return;
+        c.save();
+        c.globalAlpha = clamp01(alpha);
+        c.translate(W * 0.5 + dx, H * 0.5 + dy);
+        if (rotRad) c.rotate(rotRad);
+        if (scale !== 1) c.scale(scale, scale);
+        c.globalCompositeOperation = "multiply";
+        c.drawImage(img, -W * 0.5, -H * 0.5, W, H);
+        c.restore();
+      }
+
+      // 绘制某个品牌的纯净锁合裁剪，严格按实测包围盒居中适配目标框 (cx, cy, maxW, maxH)
+      function drawBrandThumbnail(c, brandIdx, cx, cy, maxW, maxH, alpha, extraScale = 1) {
+        if (alpha <= 0.002) return;
+        const img = lockupImgs[brandIdx];
+        const bb = lockupBBoxes[brandIdx];
+        const pad = 16;
+        const sx = Math.max(0, bb.x0 - pad);
+        const sy = Math.max(0, bb.y0 - pad);
+        const sw = Math.min(W - sx, bb.w + pad * 2);
+        const sh = Math.min(H - sy, bb.h + pad * 2);
+
+        const fitScale = Math.min(maxW / sw, maxH / sh) * extraScale;
+        const dw = sw * fitScale;
+        const dh = sh * fitScale;
+
+        c.save();
+        c.globalAlpha = clamp01(alpha);
+        c.globalCompositeOperation = "multiply";
+        c.drawImage(img, sx, sy, sw, sh, cx - dw * 0.5, cy - dh * 0.5, dw, dh);
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 2. OPENER (108 帧 = 1.80s @ 60fps: 0..83 瑞士极简开场 -> 84..107 无缝冲入 ChatGPT!)
+       * ========================================================================== */
+      function renderOpenerInstant(c, fFloat) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        const t = fFloat / 60; // 0.000s -> 1.800s
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+
+        // 最后一帧 f=107 严格定格在 100% 原始 ChatGPT f_23 (无缝衔接到 body frame 28!)
+        if (fFloat >= 106.95) {
+          c.drawImage(introImgs["chatgpt"][23], 0, 0, W, H);
+          c.restore();
+          return;
+        }
+
+        // --- Beat 0A (0.04s -> 0.90s): 极简双圆孔径 + "THE AI ERA" ---
+        if (t >= 0.04 && t <= 0.96) {
+          const inP = CURVE.snapOut(seg(t, 0.04, 0.50));
+          const outP = CURVE.whipIn(seg(t, 0.68, 0.94));
+          const alpha = clamp01(inP * 2.2) * (1 - outP);
+
+          if (alpha > 0.005) {
+            const sc = lerp(0.86, 1.0, inP) * lerp(1.0, 1.32, outP);
+            c.save();
+            c.translate(cx, cy);
+            c.scale(sc, sc);
+
+            // 精致扩展极细圆环
+            c.globalAlpha = alpha * 0.55;
+            c.strokeStyle = "#CBD5E1";
+            c.lineWidth = 1.5;
+            c.beginPath();
+            c.arc(0, 0, lerp(48, 220, inP), 0, Math.PI * 2);
+            c.stroke();
+
+            // 上下两道建筑水平分割细线
+            const lineW = lerp(0, 320, inP);
+            c.strokeStyle = "#94A3B8";
+            c.globalAlpha = alpha * 0.45;
+            c.beginPath();
+            c.moveTo(-lineW, -64);
+            c.lineTo( lineW, -64);
+            c.moveTo(-lineW,  64);
+            c.lineTo( lineW,  64);
+            c.stroke();
+
+            // 主标题 "THE AI ERA"
+            c.globalAlpha = alpha;
+            c.fillStyle = "#0F1117";
+            c.font = '700 76px "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            const text = "THE  AI  ERA";
+            c.fillText(text, 0, 2);
+            c.restore();
+          }
+        }
+
+        // --- Beat 0B (0.86s -> 1.62s): "10 FRONTIER MODELS" + 10 品牌色光点阵 -> 径向聚能冲入 ChatGPT! ---
+        if (t >= 0.84 && t <= 1.68) {
+          const inP = CURVE.snapOut(seg(t, 0.86, 1.24));
+          const imploP = CURVE.peak90(seg(t, 1.32, 1.66));
+          const alpha = clamp01(inP * 2.4) * (1 - imploP);
+
+          if (alpha > 0.005) {
+            const sc = lerp(0.76, 1.0, inP) * lerp(1.0, 0.22, imploP);
+            c.save();
+            c.translate(cx, cy);
+            c.scale(sc, sc);
+            c.globalAlpha = alpha;
+
+            c.fillStyle = "#0F1117";
+            c.font = '700 66px "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText("10  FRONTIER  MODELS", 0, -18);
+
+            // 下方 10 品牌官方代表色微型星阵依次点亮！
+            const spacing = 36;
+            const startX = -4.5 * spacing;
+            for (let i = 0; i < 10; i++) {
+              const dp = CURVE.snapOut(seg(t, 0.90 + i * 0.028, 1.12 + i * 0.028));
+              if (dp > 0.01) {
+                const dotX = lerp(startX + i * spacing, 0, imploP);
+                const r = lerp(0, 5.5, dp);
+                c.fillStyle = BRANDS[i].accent;
+                c.beginPath();
+                c.arc(dotX, 42, r, 0, Math.PI * 2);
+                c.fill();
+              }
+            }
+            c.restore();
+          }
+        }
+
+        // --- Bridge (f = 84..107, t = 1.40s -> 1.80s): 峰速坍缩光环 -> 爆裂释放 #1 ChatGPT (f_00..23)! ---
+        if (fFloat >= 84) {
+          const u = clamp01((fFloat - 84) / 23); // 0..1
+          const kIdx = Math.max(0, Math.min(23, Math.round(fFloat - 84)));
+          const ringP = CURVE.snapOut(seg(u, 0.35, 1.0));
+          const ringAlpha = Math.sin(seg(u, 0.32, 0.96) * Math.PI) * 0.55;
+          if (ringAlpha > 0.005) {
+            c.save();
+            c.globalAlpha = ringAlpha;
+            c.strokeStyle = "#10A37F";
+            c.lineWidth = lerp(4.5, 0.8, ringP);
+            c.beginPath();
+            c.arc(cx, cy, lerp(18, 220, ringP), 0, Math.PI * 2);
+            c.stroke();
+            c.restore();
+          }
+
+          const inBrandP = CURVE.snapOut(seg(u, 0.42, 1.0));
+          if (inBrandP > 0.002) {
+            const sc = lerp(0.55, 1.0, inBrandP);
+            drawBrandLayer(c, introImgs["chatgpt"][kIdx], 0, 0, sc, 0, clamp01(inBrandP * 2.0));
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 3. 9 大品牌定制无缝转场引擎 (idx = 0..8, f = 0..23, 0.40s = 24 帧)
+       *    f = 0  严格 100% 输出 Brand[idx] 原始定格帧
+       *    f = 23 严格 100% 输出 Brand[idx+1] 原始 f_23 帧 (零缝衔接 body frame 28!)
+       * ========================================================================== */
+      function renderTransitionInstant(c, idx, fFloat) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        const outImg = lockupImgs[idx];
+        const nextBrand = BRANDS[idx + 1];
+        const kIdx = Math.max(0, Math.min(23, Math.round(fFloat)));
+        const inImg = introImgs[nextBrand.id][kIdx];
+
+        if (fFloat <= 0.02) {
+          c.drawImage(outImg, 0, 0, W, H);
+          c.restore();
+          return;
+        }
+        if (fFloat >= 22.98) {
+          c.drawImage(inImg, 0, 0, W, H);
+          c.restore();
+          return;
+        }
+
+        const u = clamp01(fFloat / 23); // 0.0 .. 1.0
+        const outP = CURVE.whipIn(seg(u, 0.0, 0.54));   // 0..0.54 峰速离场
+        const inP  = CURVE.snapOut(seg(u, 0.44, 1.0));  // 0.44..1.00 峰速入场
+        const flashEnv = Math.sin(seg(u, 0.26, 0.88) * Math.PI);
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+
+        switch (idx) {
+          case 0: {
+            // T0: ChatGPT -> Claude (顺时针旋缩 -> 暖陶土橙火花爆绽!)
+            drawBrandLayer(c, outImg, 0, 0, lerp(1.0, 0.24, outP), lerp(0, 0.85, outP), 1 - outP);
+            if (flashEnv > 0.01) {
+              const rp = CURVE.snapOut(seg(u, 0.36, 0.96));
+              c.save();
+              c.globalAlpha = flashEnv * 0.72;
+              c.strokeStyle = "#D97757";
+              c.lineWidth = lerp(5.5, 1.0, rp);
+              c.beginPath();
+              c.arc(cx, cy, lerp(16, 260, rp), 0, Math.PI * 2);
+              c.stroke();
+              c.fillStyle = "#D97757";
+              c.globalAlpha = flashEnv * (1 - rp) * 0.85;
+              c.beginPath();
+              c.arc(cx, cy, lerp(28, 4, rp), 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, 0, 0, lerp(0.52, 1.0, inP), lerp(-0.45, 0, inP), clamp01(inP * 2.2));
+            break;
+          }
+          case 1: {
+            // T1: Claude -> Gemini (镜头前冲穿屏 -> 四色棱镜星环瞬开!)
+            drawBrandLayer(c, outImg, 0, 0, lerp(1.0, 2.35, outP), 0, 1 - outP);
+            if (flashEnv > 0.01) {
+              const rp = CURVE.snapOut(seg(u, 0.30, 0.96));
+              const colors = ["#4285F4", "#EA4335", "#FBBC05", "#34A853"];
+              c.save();
+              c.translate(cx, cy);
+              c.rotate(lerp(-0.6, 0.4, rp));
+              c.lineCap = "round";
+              for (let i = 0; i < 4; i++) {
+                const a0 = i * Math.PI * 0.5 + 0.12;
+                const a1 = a0 + Math.PI * 0.36;
+                c.globalAlpha = flashEnv * 0.75;
+                c.strokeStyle = colors[i];
+                c.lineWidth = lerp(7.0, 1.2, rp);
+                c.beginPath();
+                c.arc(0, 0, lerp(24, 310, rp), a0, a1);
+                c.stroke();
+              }
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, 0, 0, lerp(0.45, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 2: {
+            // T2: Gemini -> Grok (极致黑白相对论 -45° 刀锋破屏！裁剪面随两半同步平移，零重影！)
+            const split = lerp(0, 220, outP);
+            if (1 - outP > 0.01) {
+              // 过正中心 (cx, cy) 的精确 -45° 分割线：从 (cx+540, 0) 到 (cx-540, H)
+              // 左上半部沿 (-1, -1) 法向滑离
+              c.save();
+              c.translate(-split * 0.65, -split * 0.65);
+              c.beginPath();
+              c.moveTo(0, 0); c.lineTo(cx + 540, 0); c.lineTo(cx - 540, H); c.lineTo(0, H); c.closePath();
+              c.clip();
+              drawBrandLayer(c, outImg, 0, 0, 1, 0, 1 - outP);
+              c.restore();
+
+              // 右下半部沿 (+1, +1) 法向滑离
+              c.save();
+              c.translate(split * 0.65, split * 0.65);
+              c.beginPath();
+              c.moveTo(cx + 540, 0); c.lineTo(W, 0); c.lineTo(W, H); c.lineTo(cx - 540, H); c.closePath();
+              c.clip();
+              drawBrandLayer(c, outImg, 0, 0, 1, 0, 1 - outP);
+              c.restore();
+            }
+            // -45° 黑白相对论利刃扫过全屏
+            if (flashEnv > 0.01) {
+              const sp = CURVE.snapOut(seg(u, 0.24, 0.88));
+              const lx0 = lerp(cx + 680, cx - 680, sp);
+              const ly0 = lerp(cy - 680, cy + 680, sp);
+              c.save();
+              c.globalAlpha = flashEnv * 0.85;
+              const lg = c.createLinearGradient(lx0 + 380, ly0 - 380, lx0 - 120, ly0 + 120);
+              lg.addColorStop(0, "rgba(11,12,15,0)");
+              lg.addColorStop(0.6, "#0B0C0F");
+              lg.addColorStop(1, "rgba(11,12,15,0)");
+              c.strokeStyle = lg;
+              c.lineWidth = lerp(8.0, 2.0, sp);
+              c.beginPath();
+              c.moveTo(lx0 + 380, ly0 - 380);
+              c.lineTo(lx0 - 120, ly0 + 120);
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, 0, 0, lerp(1.38, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 3: {
+            // T3: Grok -> DeepSeek (黑洞奇点坍缩 -> 电光钴蓝声呐浪涌!)
+            drawBrandLayer(c, outImg, 0, 0, lerp(1.0, 0.16, outP), lerp(0, -0.5, outP), 1 - outP);
+            if (flashEnv > 0.01) {
+              const rp = CURVE.snapOut(seg(u, 0.34, 0.96));
+              c.save();
+              c.globalAlpha = flashEnv * 0.72;
+              c.strokeStyle = "#4D6BFE";
+              c.lineWidth = lerp(6.0, 1.0, rp);
+              c.beginPath();
+              c.arc(cx, cy, lerp(12, 340, rp), 0, Math.PI * 2);
+              c.stroke();
+              c.globalAlpha = flashEnv * 0.38;
+              c.lineWidth = lerp(3.0, 0.6, rp);
+              c.beginPath();
+              c.arc(cx, cy, lerp(6, 220, rp), 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, lerp(180, 0, inP), 0, lerp(0.82, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 4: {
+            // T4: DeepSeek -> Qwen (高速横向左甩 -> 克莱因电蓝六边形光阵瞬开!)
+            drawBrandLayer(c, outImg, lerp(0, -560, outP), 0, lerp(1.0, 0.86, outP), 0, 1 - outP);
+            if (flashEnv > 0.01) {
+              const hp = CURVE.snapOut(seg(u, 0.32, 0.96));
+              c.save();
+              c.globalAlpha = flashEnv * 0.78;
+              c.strokeStyle = "#082DFF";
+              c.lineWidth = lerp(5.5, 1.0, hp);
+              drawHexagon(c, cx, cy, lerp(20, 290, hp), lerp(-0.6, 0.0, hp));
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, lerp(360, 0, inP), 0, lerp(0.84, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 5: {
+            // T5: Qwen -> Kimi (120° 顺时针旋离 -> 月之暗面 Kimi 蓝新月弧掠入!)
+            drawBrandLayer(c, outImg, 0, 0, lerp(1.0, 0.28, outP), lerp(0, 1.15, outP), 1 - outP);
+            if (flashEnv > 0.01) {
+              const cp = CURVE.snapOut(seg(u, 0.30, 0.94));
+              c.save();
+              c.globalAlpha = flashEnv * 0.80;
+              c.strokeStyle = "#1783FF";
+              c.lineWidth = lerp(7.0, 1.2, cp);
+              c.lineCap = "round";
+              c.beginPath();
+              c.arc(cx - 120, cy + 160, 280, lerp(Math.PI * 1.1, Math.PI * 1.48, cp), lerp(Math.PI * 1.25, Math.PI * 1.85, cp));
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, lerp(-160, 0, inP), lerp(110, 0, inP), lerp(0.85, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 6: {
+            // T6: Kimi -> GLM (精确 53.62° 智谱电蓝建筑激光斜切擦屏!)
+            drawBrandLayer(c, outImg, lerp(0, -180, outP), lerp(0, 240, outP), lerp(1.0, 0.86, outP), 0, 1 - outP);
+            if (flashEnv > 0.01) {
+              const lp = CURVE.snapOut(seg(u, 0.26, 0.92));
+              // 53.62° 方向向量 (-0.5932, +0.8051)
+              const sx = lerp(cx + 420, cx - 420, lp);
+              const sy = lerp(cy - 570, cy + 570, lp);
+              c.save();
+              c.globalAlpha = flashEnv * 0.88;
+              const lg = c.createLinearGradient(sx + 260, sy - 353, sx - 260, sy + 353);
+              lg.addColorStop(0, "rgba(56,89,255,0)");
+              lg.addColorStop(0.5, "#3859FF");
+              lg.addColorStop(1, "rgba(56,89,255,0)");
+              c.strokeStyle = lg;
+              c.lineWidth = lerp(9.0, 2.0, lp);
+              c.beginPath();
+              c.moveTo(sx + 260, sy - 353);
+              c.lineTo(sx - 260, sy + 353);
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, lerp(140, 0, inP), lerp(-190, 0, inP), lerp(0.90, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 7: {
+            // T7: GLM -> MiniMax (横向音浪流光扫屏: 品红 #E2167E -> 珊瑚橙 #FE603C!)
+            drawBrandLayer(c, outImg, lerp(0, -520, outP), 0, lerp(1.0, 0.88, outP), 0, 1 - outP);
+            if (flashEnv > 0.01) {
+              const wp = CURVE.snapOut(seg(u, 0.26, 0.94));
+              const xHead = lerp(cx - 640, cx + 640, wp);
+              const xTail = xHead - 420;
+              c.save();
+              c.globalAlpha = flashEnv * 0.88;
+              const mg = c.createLinearGradient(xTail, cy, xHead, cy);
+              mg.addColorStop(0, "rgba(226,22,126,0)");
+              mg.addColorStop(0.55, "#E2167E");
+              mg.addColorStop(1, "#FE603C");
+              c.strokeStyle = mg;
+              c.lineWidth = lerp(8.0, 2.0, wp);
+              c.lineCap = "round";
+              c.beginPath();
+              c.moveTo(xTail, cy);
+              c.lineTo(xHead, cy);
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, lerp(340, 0, inP), 0, lerp(0.88, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+          case 8: {
+            // T8: MiniMax -> ByteDance Seed (纵向压缩成海洋光谱光种 -> 向上萌发入镜!)
+            drawBrandLayer(c, outImg, 0, lerp(0, 220, outP), lerp(1.0, 0.35, outP), 0, 1 - outP);
+            if (flashEnv > 0.01) {
+              const sp = CURVE.snapOut(seg(u, 0.32, 0.96));
+              c.save();
+              c.globalAlpha = flashEnv * 0.82;
+              const sg = c.createLinearGradient(cx, cy + 160, cx, cy - 160);
+              sg.addColorStop(0, "#325AB4");
+              sg.addColorStop(0.5, "#00C8D2");
+              sg.addColorStop(1, "#78E6DC");
+              c.strokeStyle = sg;
+              c.lineWidth = lerp(6.0, 1.2, sp);
+              c.beginPath();
+              c.arc(cx, cy, lerp(14, 240, sp), 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+            drawBrandLayer(c, inImg, 0, lerp(220, 0, inP), lerp(0.68, 1.0, inP), 0, clamp01(inP * 2.2));
+            break;
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 4. GRAND FINALE (276 帧 = 4.60s @ 60fps: 55.40s -> 60.00s)
+       *    f = 0 严格 100% 原始 ByteDance Seed 定格画面 -> 无缝后拉归入 2×5 十强星图全家福墙！
+       * ========================================================================== */
+      // 2 行 × 5 列瑞士美术馆展墙精确布局参数
+      const CARD_W = 312;
+      const CARD_H = 236;
+      const GAP_X = 28;
+      const GAP_Y = 30;
+      const GRID_W = 5 * CARD_W + 4 * GAP_X; // 1672px (左右各留 124px 黄金呼吸边距！)
+      const GRID_X0 = (W - GRID_W) * 0.5;
+      const GRID_Y0 = 282; // Row 1: 282..518, Row 2: 548..784 (视觉居中 533px!)
+
+      function getSlotRect(idx) {
+        const row = Math.floor(idx / 5);
+        const col = idx % 5;
+        const x = GRID_X0 + col * (CARD_W + GAP_X);
+        const y = GRID_Y0 + row * (CARD_H + GAP_Y);
+        return { x, y, w: CARD_W, h: CARD_H, cx: x + CARD_W * 0.5, cy: y + CARD_H * 0.5, row, col };
+      }
+
+      function renderFinaleInstant(c, fFloat) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        if (fFloat <= 0.02) {
+          c.drawImage(lockupImgs[9], 0, 0, W, H);
+          c.restore();
+          return;
+        }
+
+        const t = fFloat / 60; // 0.000s -> 4.600s
+
+        // 1) 顶部极简眉标 & 底部收尾主标题 (0.48s -> 1.60s 破线浮起)
+        const headP = CURVE.wordReveal(seg(t, 0.52, 1.48));
+        if (headP > 0.002) {
+          const rise = lerp(24, 0, headP);
+          c.save();
+          c.beginPath();
+          c.rect(0, 128, W, 110);
+          c.clip();
+          c.globalAlpha = clamp01(headP * 1.5);
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillStyle = "#64748B";
+          c.font = '600 22px "Bahnschrift", "Segoe UI", Arial, sans-serif';
+          c.fillText("T H E   F R O N T I E R   O F   I N T E L L I G E N C E", W * 0.5, 174 + rise);
+
+          // 顶部极细渐变光谱装饰线
+          const barW = lerp(0, 148, headP);
+          const bg = c.createLinearGradient(W * 0.5 - barW, 0, W * 0.5 + barW, 0);
+          bg.addColorStop(0, "rgba(16,163,127,0)");
+          bg.addColorStop(0.25, "#4285F4");
+          bg.addColorStop(0.50, "#615CED");
+          bg.addColorStop(0.75, "#E2167E");
+          bg.addColorStop(1, "rgba(0,200,210,0)");
+          c.strokeStyle = bg;
+          c.lineWidth = 2.2;
+          c.beginPath();
+          c.moveTo(W * 0.5 - barW, 214);
+          c.lineTo(W * 0.5 + barW, 214);
+          c.stroke();
+          c.restore();
+        }
+
+        const footP = CURVE.wordReveal(seg(t, 0.72, 1.72));
+        if (footP > 0.002) {
+          const rise = lerp(26, 0, footP);
+          c.save();
+          c.beginPath();
+          c.rect(0, 836, W, 130);
+          c.clip();
+          c.globalAlpha = clamp01(footP * 1.5);
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillStyle = "#0F1117";
+          c.font = '700 32px "Bahnschrift", "Segoe UI", Arial, sans-serif';
+          c.fillText("10  AI  MODELS   ·   2026", W * 0.5, 896 + rise);
+          c.restore();
+        }
+
+        // 2) 全部 10 张瑞士展墙卡片 + 官方品牌锁合渲染
+        //    - #9 ByteDance Seed (t = 0.00s -> 0.78s): 直接从全屏正中无缝缩放滑入 Row 2 Col 5 展位！
+        //    - #0..#8 其余 9 大品牌 (t = 0.24s -> 1.78s): 沿对角星波错峰丝滑浮现入格！
+        const sheenP = CURVE.softSettle(seg(t, 1.88, 3.04));
+
+        for (let i = 0; i < 10; i++) {
+          const slot = getSlotRect(i);
+          const b = BRANDS[i];
+
+          if (i === 9) {
+            // ByteDance Seed 无缝从全屏正中后拉归入 10 号展位！
+            const pullP = CURVE.pullBack(seg(t, 0.0, 0.82));
+            const cardA = CURVE.softSettle(seg(t, 0.42, 0.96));
+
+            // 展位微光卡底与极细边框在归位后半程优雅显影
+            if (cardA > 0.005) {
+              c.save();
+              c.globalAlpha = cardA;
+              drawRoundedRect(c, slot.x, slot.y, slot.w, slot.h, 18);
+              c.fillStyle = "#FAFBFE";
+              c.fill();
+              c.strokeStyle = "rgba(15, 23, 42, 0.075)";
+              c.lineWidth = 1.4;
+              c.stroke();
+
+              // 展位左上角极精致品牌代表色微圆点
+              c.fillStyle = b.accent;
+              c.globalAlpha = cardA * 0.85;
+              c.beginPath();
+              c.arc(slot.x + 20, slot.y + 20, 4.0, 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+
+            // 连续插值 Seed 从全屏 1:1 真实大小 -> 展位中心适配大小！
+            const bb = lockupBBoxes[9];
+            const pad = 16;
+            const sw = Math.min(W, bb.w + pad * 2);
+            const sh = Math.min(H, bb.h + pad * 2);
+            const maxW = CARD_W - 56;
+            const maxH = CARD_H - 54;
+            const targetScale = Math.min(maxW / sw, maxH / sh);
+
+            const curScale = lerp(1.0, targetScale, pullP);
+            const curCx = lerp(bb.cx, slot.cx, pullP);
+            const curCy = lerp(bb.cy, slot.cy + 4, pullP);
+
+            const sx = Math.max(0, bb.x0 - pad);
+            const sy = Math.max(0, bb.y0 - pad);
+            const dw = sw * curScale;
+            const dh = sh * curScale;
+            c.save();
+            c.globalCompositeOperation = "multiply";
+            c.drawImage(lockupImgs[9], sx, sy, sw, sh, curCx - dw * 0.5, curCy - dh * 0.5, dw, dh);
+            c.restore();
+          } else {
+            // 其余 9 大品牌：沿对角波纹依次丝滑升入对应展位！(0.26s -> 1.72s)
+            const waveRank = slot.col + slot.row * 1.4;
+            const tStart = 0.24 + waveRank * 0.068;
+            const p = CURVE.glideOut(seg(t, tStart, tStart + 0.86));
+            if (p <= 0.002) continue;
+
+            const alpha = clamp01(p * 1.85);
+            const riseY = lerp(52, 0, p);
+            const cardScale = lerp(0.84, 1.0, p);
+
+            c.save();
+            c.translate(slot.cx, slot.cy + riseY);
+            c.scale(cardScale, cardScale);
+            c.translate(-slot.cx, -slot.cy);
+
+            // 极简瑞士白卡底 + 极细边线
+            c.save();
+            c.globalAlpha = alpha;
+            drawRoundedRect(c, slot.x, slot.y, slot.w, slot.h, 18);
+            c.fillStyle = "#FAFBFE";
+            c.fill();
+            c.strokeStyle = "rgba(15, 23, 42, 0.075)";
+            c.lineWidth = 1.4;
+            c.stroke();
+
+            // 左上角极细品牌色锚点
+            c.fillStyle = b.accent;
+            c.globalAlpha = alpha * 0.85;
+            c.beginPath();
+            c.arc(slot.x + 20, slot.y + 20, 4.0, 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+
+            // 精准光学居中渲染该品牌官方锁合
+            drawBrandThumbnail(c, i, slot.cx, slot.cy + 4, CARD_W - 56, CARD_H - 54, alpha, 1.0);
+
+            // 全家福统一 45° 琉璃光浪扫过每张展位卡！
+            if (sheenP > 0.002 && sheenP < 0.998) {
+              const diagNorm = (slot.col + slot.row) / 5.0; // 0..1
+              const localWave = Math.sin(clamp01((sheenP * 1.45 - diagNorm * 0.45)) * Math.PI);
+              if (localWave > 0.01) {
+                c.save();
+                drawRoundedRect(c, slot.x, slot.y, slot.w, slot.h, 18);
+                c.clip();
+                c.strokeStyle = b.accent;
+                c.globalAlpha = localWave * 0.34;
+                c.lineWidth = 2.6;
+                c.stroke();
+                c.restore();
+              }
+            }
+
+            c.restore();
+          }
+        }
+
+        // Seed 卡片同样响应全屏扫光微边高光
+        if (sheenP > 0.002 && sheenP < 0.998) {
+          const slot = getSlotRect(9);
+          const diagNorm = (slot.col + slot.row) / 5.0;
+          const localWave = Math.sin(clamp01((sheenP * 1.45 - diagNorm * 0.45)) * Math.PI);
+          if (localWave > 0.01) {
+            c.save();
+            drawRoundedRect(c, slot.x, slot.y, slot.w, slot.h, 18);
+            c.strokeStyle = BRANDS[9].accent;
+            c.globalAlpha = localWave * 0.34;
+            c.lineWidth = 2.6;
+            c.stroke();
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. 16 子帧物理亮度守恒 180° 动态模糊统一封装入口
+       * ========================================================================== */
+      function renderWithMotionBlur(renderFn, f, shutterFrames, isExactEdge) {
+        if (isExactEdge || shutterFrames <= 0.01) {
+          renderFn(ctx, f);
+          return;
+        }
+        const SAMPLES = 16;
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const fi = Math.max(0, f - shutterFrames * (1 - frac));
+          renderFn(accumCtx, fi);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.renderOpenerAt = (f) => {
+        const edge = f <= 0 || f >= 107;
+        const shutter = (f >= 40 && f <= 104) ? 0.60 : 0.42;
+        renderWithMotionBlur(renderOpenerInstant, f, shutter, edge);
+      };
+
+      window.renderTransitionAt = (idx, f) => {
+        // 首帧 f=0 与尾帧 f=23 零模糊严格保真，中段 f=1..22 饱满 180°~220° 物理动态模糊！
+        const edge = f <= 0 || f >= 23;
+        const peak = Math.sin((f / 23) * Math.PI);
+        const shutter = 0.45 + 0.30 * peak;
+        renderWithMotionBlur((c, fi) => renderTransitionInstant(c, idx, fi), f, shutter, edge);
+      };
+
+      window.renderFinaleAt = (f) => {
+        const edge = f <= 0 || f >= 186;
+        const shutter = f < 110 ? 0.48 : 0.32;
+        renderWithMotionBlur(renderFinaleInstant, f, shutter, edge);
+      };
+
+      preloadAll().catch((err) => {
+        window.__ASSET_ERROR__ = err.message;
+        console.error(err);
+      });
+    })();
+  </script>
+</body>
+</html>

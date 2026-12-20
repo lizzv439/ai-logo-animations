@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>Xiaomi MiMo Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        sparkOut:    makeAECurve(0, 100),   // 序幕小米橙光核、建筑基准轨、裂环 O 脉冲
+        chargePeak:  makeAECurve(90, 0),    // 序幕双轨流光加速冲峰（铁律二：峰速引爆 Act 2！）
+        strokeFast:  makeAECurve(12, 100),  // M 折线臂与 I 竖柱高速绘制
+        stemSnap:    makeAECurve(14, 100),  // 标志性断笔左竖柱干脆升锁
+        orbitArc:    makeAECurve(16, 100),  // 裂环 O 双对称圆弧 180° 旋锁
+        shiftSettle: makeAECurve(58, 100),  // MIMO 优雅下沉让位 & 45° 拉丝高光
+        wordReveal:  makeAECurve(15, 100),  // 官方 Xiaomi 6 字母定制矢量破线浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和无损锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. Xiaomi MiMo 100% 官方原版矢量几何 (源自 @lobehub/icons-static-svg xiaomimimo-text.svg)
+       *    - 主图形标 MIMO (x: 91.47..165.00, centerX = 128.235, y: 2.02..22.00, centerY = 12.01)
+       *      精确拆分为 7 组独立硬件级笔画，每笔独立裁剪零串漏！
+       *    - 冠顶官方矢量字标 Xiaomi (x: 1.00..84.06, centerX = 42.53, y: 2.00..22.00)
+       * ========================================================================== */
+      const MIMO_PARTS_D = {
+        m1Stem: "M93.056 9.426a1.592 1.592 0 011.59 1.529v9.449a1.6 1.6 0 01-.469 1.125 1.59 1.59 0 01-.517.342 1.587 1.587 0 01-2.191-1.467v-9.45a1.592 1.592 0 011.587-1.528z",
+        m1VBar: "M109.72 2.376a1.58 1.58 0 01.923.082 1.583 1.583 0 01.991 1.475v16.47a1.593 1.593 0 01-.463 1.126 1.59 1.59 0 01-2.714-1.125V7.847l-5.769 5.966a1.596 1.596 0 01-2.268.057 1.593 1.593 0 01-.228-.285L91.914 5.04a1.593 1.593 0 01.075-2.206 1.59 1.59 0 012.203-.008l7.354 7.58 7.362-7.58c.219-.228.502-.385.812-.45z",
+        iBar:   "M116.876 2.391c.413 0 .81.16 1.107.449.295.288.466.68.477 1.093v16.476a1.584 1.584 0 01-2.706 1.12 1.591 1.591 0 01-.465-1.123V3.933a1.585 1.585 0 011.587-1.542z",
+        m2Stem: "M123.707 9.366a1.587 1.587 0 011.585 1.589v9.449a1.593 1.593 0 01-.463 1.125 1.59 1.59 0 01-2.246 0 1.596 1.596 0 01-.463-1.125v-9.45a1.588 1.588 0 011.587-1.588z",
+        m2VBar: "M123.712 2.282a1.591 1.591 0 011.132.545l7.366 7.59 7.352-7.59a1.583 1.583 0 012.441.228c.176.26.27.567.272.88v16.471a1.598 1.598 0 01-1.577 1.589 1.587 1.587 0 01-1.585-1.589V7.85l-5.769 5.966a1.597 1.597 0 01-1.117.481 1.592 1.592 0 01-1.129-.448l-.019-.023-.015-.012-8.496-8.775a1.597 1.597 0 01-.51-1.148 1.6 1.6 0 01.481-1.16c.154-.15.34-.267.542-.344.201-.077.416-.113.631-.104z",
+        oBot:   "M147.235 6.461a1.587 1.587 0 011.832 2.256 6.82 6.82 0 00-.772 4.238 6.819 6.819 0 001.926 3.855 6.803 6.803 0 008.082 1.155 1.595 1.595 0 012.157.624 1.603 1.603 0 01-.151 1.76c-.13.163-.291.299-.473.4a9.903 9.903 0 01-4.777 1.224 9.962 9.962 0 01-7.014-2.853 9.98 9.98 0 01-2.989-6.96 9.993 9.993 0 011.231-4.973 1.59 1.59 0 01.948-.726z",
+        oTop:   "M150.224 3.236a9.975 9.975 0 016.21-1.13 9.98 9.98 0 018.465 8.475 10.003 10.003 0 01-1.126 6.216 1.592 1.592 0 01-1.392.828 1.59 1.59 0 01-1.391-2.357 6.819 6.819 0 00-1.154-8.093 6.802 6.802 0 00-8.085-1.155 1.582 1.582 0 01-1.223.158 1.588 1.588 0 01-1.159-1.365 1.596 1.596 0 01.364-1.183c.136-.162.302-.297.491-.394z",
+      };
+      const MIMO_2D = Object.fromEntries(Object.entries(MIMO_PARTS_D).map(([k, d]) => [k, new Path2D(d)]));
+      const MIMO_FULL_2D = new Path2D(Object.values(MIMO_PARTS_D).join(" "));
+
+      const MIMO_CX = 128.235;
+      const MIMO_CY = 12.01;
+      const O_CX = 155.02;
+      const O_CY = 12.00;
+      const O_R  = 8.40;
+
+      // 官方 Xiaomi 6 字母独立矢量 (x: 1.00..84.06, centerX = 42.53)
+      const XIAOMI_LETTERS_D = [
+        // X
+        "M10.431 10.16l5.044-6.143h3.94l-6.953 8.618 7.4 9.016h-4.189l-5.242-6.5-5.239 6.5H1l7.399-9.018-6.95-8.616h3.939l5.043 6.142z",
+        // i (竖柱 + 圆点)
+        "M24.793 21.65h-3.17V7.694h3.17v13.958z M23.208 2.004a1.964 1.964 0 012.03 2.013 2.038 2.038 0 01-.594 1.438 2.034 2.034 0 01-1.436.597 2.033 2.033 0 01-1.877-1.257 2.037 2.037 0 01-.156-.778 1.97 1.97 0 012.033-2.013z",
+        // a (evenodd)
+        "M34.192 6.736c5.13 0 5.87 4.168 5.87 5.733v9.174h-3.171v-1.497C35.99 21.344 34.147 22 32.18 22c-.46 0-4.46-.107-4.788-3.936-.283-3.23 2.335-5.58 7.103-5.58h2.395c0-1.948-1.27-3.068-3.405-3.068a6.746 6.746 0 00-4.152 1.586l-1.248-2.298c1.679-1.313 3.505-1.968 6.106-1.968zm1.156 8.115c-3.65 0-4.7 1.425-4.588 2.566.11 1.141 1.12 1.861 2.622 1.861a3.5 3.5 0 003.509-3.353l.005-1.074h-1.548z",
+        // o (evenodd)
+        "M49.511 7.083c4.373 0 7.21 3.362 7.21 7.454 0 4.09-2.85 7.458-7.21 7.458-4.358 0-7.21-3.367-7.21-7.456 0-4.088 2.835-7.456 7.21-7.456zm0 2.885c-2.294 0-4.093 1.686-4.093 4.571 0 2.884 1.8 4.573 4.093 4.573 2.295 0 4.093-1.693 4.093-4.573 0-2.881-1.797-4.57-4.093-4.57z",
+        // m
+        "M73.054 7.138c2.354 0 4.157 1.608 4.14 5.361v9.154h-3.167v-8.257c0-1.08-.004-3.395-2.181-3.395-2.174 0-2.174 2.314-2.174 2.905v8.745h-3.078v-8.745c0-.591-.003-2.905-2.179-2.905-2.175 0-2.174 2.316-2.174 3.395v8.257h-3.172V7.69h3.172v1.232a4.222 4.222 0 013.276-1.784c1.38 0 2.632.667 3.4 2.377a4.567 4.567 0 014.138-2.377z",
+        // i (竖柱 + 圆点)
+        "M83.595 21.65h-3.17V7.694h3.17v13.958z M82.013 2.002A1.963 1.963 0 0184.06 4.02a2.03 2.03 0 11-4.063 0 1.97 1.97 0 012.016-2.018z",
+      ];
+      const XIAOMI_LETTER_2D = XIAOMI_LETTERS_D.map((d) => new Path2D(d));
+      const XIAOMI_CX = 42.53;
+
+      const MIMO_OBSIDIAN = "#121317";
+      const XIAOMI_SLATE  = "#3E414A";
+      const MI_ORANGE     = "#FF6900";
+      const MI_ORANGE_LT  = "#FF9344";
+      const DRAFT_GRAY    = "#D4D9E2";
+
+      // 预计算折线等弧长 LUT（用于 M1 / M2 连续折臂平滑高速勾勒）
+      function samplePolyline(pts, outSamples = 120) {
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+        }
+        const total = cum[cum.length - 1];
+        const lut = [];
+        let j = 0;
+        for (let i = 0; i <= outSamples; i++) {
+          const target = (i / outSamples) * total;
+          while (j < cum.length - 2 && cum[j + 1] < target) j++;
+          const segLen = cum[j + 1] - cum[j] || 1;
+          const local = (target - cum[j]) / segLen;
+          lut.push({
+            x: lerp(pts[j].x, pts[j + 1].x, local),
+            y: lerp(pts[j].y, pts[j + 1].y, local),
+          });
+        }
+        return lut;
+      }
+
+      const M1_VBAR_LUT = samplePolyline([
+        { x:  92.20, y:  3.10 },
+        { x: 101.55, y: 12.60 },
+        { x: 110.04, y:  3.93 },
+        { x: 110.04, y: 21.80 },
+      ], 140);
+
+      const M2_VBAR_LUT = samplePolyline([
+        { x: 122.85, y:  3.10 },
+        { x: 132.21, y: 12.60 },
+        { x: 140.70, y:  3.93 },
+        { x: 140.70, y: 21.80 },
+      ], 140);
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      // 宽画幅离屏缓冲，承载 680px 宽的 MIMO 主图形标与 45° 扫光（2x 超采样锐度！）
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 1440;
+      logoBuf.height = 560;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      const MIMO_SCALE_STAGE = 8.4; // 73.53 * 8.4 = 618px 宽, 19.98 * 8.4 = 168px 高！气势非凡！
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：裂环 O 中心光种点亮 -> 水平精密工业标尺展开 -> M-I-M-O 五柱锚点蓄势冲峰
+       *    时间段：0.00s -> 2.48s（在 2.22s 峰速无缝引爆 Act 2 MIMO 七笔精密架构！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.52) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const sc = MIMO_SCALE_STAGE;
+
+        // 图标各真实坐标在舞台上的精确映射
+        const toStageX = (x) => (x - MIMO_CX) * sc;
+        const toStageY = (y) => (y - MIMO_CY) * sc;
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 2.42s): 小米橙微光核点亮 -> 展开 MIMO 上下水平精密标尺 + 裂环 O 对角准环 ---
+        if (t >= 0.08 && t <= 2.46) {
+          const openP = CURVE.sparkOut(seg(t, 0.08, 0.96));
+          const guideFade = 1 - CURVE.softSettle(seg(t, 2.02, 2.44));
+
+          if (openP > 0.005 && guideFade > 0.005) {
+            const halfSpan = 356 * openP;
+            const yTop = toStageY(2.38);
+            const yBot = toStageY(21.60);
+
+            // 1) 上下两条工业精密水平准线（精确对应 MIMO 顶底边！）
+            c.save();
+            c.globalAlpha = 0.80 * guideFade;
+            const hg = c.createLinearGradient(-halfSpan, 0, halfSpan, 0);
+            hg.addColorStop(0, "rgba(212, 217, 226, 0)");
+            hg.addColorStop(0.16, DRAFT_GRAY);
+            hg.addColorStop(0.84, DRAFT_GRAY);
+            hg.addColorStop(1, "rgba(212, 217, 226, 0)");
+            c.strokeStyle = hg;
+            c.lineWidth = 1.5;
+            c.beginPath();
+            c.moveTo(-halfSpan, yTop);
+            c.lineTo( halfSpan, yTop);
+            c.moveTo(-halfSpan, yBot);
+            c.lineTo( halfSpan, yBot);
+            c.stroke();
+
+            // 2) 右侧裂环 O 精确轨道细圆 + 对角 48° 裂口定位线！
+            const ox = toStageX(O_CX);
+            const oy = toStageY(O_CY);
+            const or = O_R * sc * lerp(0.25, 1.0, openP);
+            c.strokeStyle = DRAFT_GRAY;
+            c.lineWidth = 1.6;
+            c.beginPath();
+            c.arc(ox, oy, or, 0, Math.PI * 2);
+            c.stroke();
+
+            // 裂环 O 内部高速公转的精致双橙黑微弧（预演 Act 2 裂环 O 旋锁！）
+            const spinA = seg(t, 0.12, 2.44) * Math.PI * 1.4;
+            c.strokeStyle = MI_ORANGE;
+            c.globalAlpha = clamp01(openP * 1.5) * guideFade * 0.72;
+            c.lineWidth = 2.6;
+            c.lineCap = "round";
+            c.beginPath();
+            c.arc(ox, oy, or, spinA - 0.55, spinA + 0.35);
+            c.stroke();
+            c.beginPath();
+            c.arc(ox, oy, or, spinA + Math.PI - 0.55, spinA + Math.PI + 0.35);
+            c.stroke();
+
+            // 3) 精准对应 M1、I、M2 竖柱横坐标的 5 根微刻度竖线
+            const xs = [93.06, 110.04, 116.88, 123.71, 140.70];
+            c.strokeStyle = "rgba(212, 217, 226, 0.75)";
+            c.globalAlpha = clamp01(openP * 1.4) * guideFade;
+            c.lineWidth = 1.2;
+            for (const ux of xs) {
+              const sx = toStageX(ux);
+              c.beginPath();
+              c.moveTo(sx, yTop - 12);
+              c.lineTo(sx, yTop + 12);
+              c.moveTo(sx, yBot - 12);
+              c.lineTo(sx, yBot + 12);
+              c.stroke();
+            }
+            c.restore();
+
+            // 4) 开场瞬间在画布中央点亮再向 M1 起笔点滑移的小米橙光核 (0.08s -> 1.18s)
+            const sparkMove = CURVE.sparkOut(seg(t, 0.42, 1.18));
+            const sparkFade = 1 - CURVE.softSettle(seg(t, 1.02, 1.46));
+            if (sparkFade > 0.005) {
+              const sx = lerp(0, toStageX(93.06), sparkMove);
+              const sy = lerp(0, toStageY(3.93), sparkMove);
+              const sr = lerp(12, 6, sparkMove) * clamp01(openP * 2.5);
+              c.save();
+              c.globalAlpha = sparkFade;
+              const gl = c.createRadialGradient(sx, sy, sr * 0.2, sx, sy, sr * 3.2);
+              gl.addColorStop(0, "rgba(255, 105, 0, 0.34)");
+              gl.addColorStop(1, "rgba(255, 105, 0, 0)");
+              c.fillStyle = gl;
+              c.beginPath();
+              c.arc(sx, sy, sr * 3.2, 0, Math.PI * 2);
+              c.fill();
+
+              c.fillStyle = MI_ORANGE;
+              c.beginPath();
+              c.arc(sx, sy, sr, 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+          }
+        }
+
+        // --- Beat 1B (1.16s -> 2.38s): 左侧主电路流光脉冲沿 M1 起笔通道峰速冲刺 (AE 90/0)! ---
+        if (t >= 1.14 && t <= 2.40) {
+          const appear = CURVE.sparkOut(seg(t, 1.16, 1.62));
+          const rush = CURVE.chargePeak(seg(t, 1.50, 2.24));
+          const handoffFade = 1 - CURVE.sparkOut(seg(t, 2.20, 2.38));
+
+          if (appear > 0.005 && handoffFade > 0.005) {
+            const entryX = toStageX(93.05);
+            const entryY = toStageY(3.93);
+            // 沿 45° 斜入轨道向 M1 左上顶点峰速突进，完美对齐 M1_VBAR 45° 下行起笔方向！
+            const dist = lerp(210, 0, rush);
+            const hx = entryX - dist * 0.7071;
+            const hy = entryY - dist * 0.7071;
+            const len = lerp(48, 162, rush) * appear;
+            const tx = hx - len * 0.7071;
+            const ty = hy - len * 0.7071;
+
+            c.save();
+            c.globalAlpha = appear * handoffFade;
+            c.lineCap = "round";
+            const g1 = c.createLinearGradient(tx, ty, hx, hy);
+            g1.addColorStop(0, "rgba(255, 105, 0, 0)");
+            g1.addColorStop(0.45, "rgba(255, 105, 0, 0.82)");
+            g1.addColorStop(1, MIMO_OBSIDIAN);
+            c.strokeStyle = g1;
+            c.lineWidth = lerp(6, 26, rush);
+            c.beginPath();
+            c.moveTo(tx, ty);
+            c.lineTo(hx, hy);
+            c.stroke();
+
+            // 同步：M1/M2 左断笔竖柱自下向上蓄力，居中 I 竖柱自上向下蓄力——100% 同向物理衔接 Act 2！
+            const bottomStems = [93.06, 123.71];
+            for (const ux of bottomStems) {
+              const sx = toStageX(ux);
+              const yBase = toStageY(21.60) + lerp(86, 18, rush);
+              const l = lerp(24, 62, rush) * appear;
+              const gs = c.createLinearGradient(sx, yBase + l, sx, yBase);
+              gs.addColorStop(0, "rgba(18, 19, 23, 0)");
+              gs.addColorStop(1, "rgba(18, 19, 23, 0.72)");
+              c.strokeStyle = gs;
+              c.lineWidth = lerp(4, 16, rush);
+              c.beginPath();
+              c.moveTo(sx, yBase + l);
+              c.lineTo(sx, yBase);
+              c.stroke();
+            }
+            {
+              const sx = toStageX(116.88);
+              const yBase = toStageY(2.38) - lerp(86, 18, rush);
+              const l = lerp(24, 62, rush) * appear;
+              const gs = c.createLinearGradient(sx, yBase - l, sx, yBase);
+              gs.addColorStop(0, "rgba(18, 19, 23, 0)");
+              gs.addColorStop(1, "rgba(18, 19, 23, 0.72)");
+              c.strokeStyle = gs;
+              c.lineWidth = lerp(4, 16, rush);
+              c.beginPath();
+              c.moveTo(sx, yBase - l);
+              c.lineTo(sx, yBase);
+              c.stroke();
+            }
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：官方 MIMO 七笔精密逐构 + 裂环 O 双弧 180° 旋锁 + 小米橙裂隙火花 + 45° 拉丝高光
+       *    全部 7 笔各自在 100% 官方原版 Path2D 硬裁剪模具内灌注，圆角、断口间距零误差！
+       * ========================================================================== */
+      function strokeLut(lc, lut, p, width) {
+        if (p <= 0.002) return null;
+        const maxIdx = Math.min(lut.length - 1, Math.floor(p * (lut.length - 1)));
+        if (maxIdx < 1) return lut[0];
+        lc.lineWidth = width;
+        lc.lineCap = "round";
+        lc.lineJoin = "round";
+        lc.beginPath();
+        lc.moveTo(lut[0].x, lut[0].y);
+        for (let i = 1; i <= maxIdx; i++) lc.lineTo(lut[i].x, lut[i].y);
+        lc.stroke();
+        return lut[maxIdx];
+      }
+
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const sc = 16.8; // 2x 超采样 (舞台为 8.4x -> 1440x560 画布下 73.53*16.8 = 1235px 宽，余量充沛！)
+        const halfW = bw * 0.5;
+        const halfH = bh * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.48, 3.72));
+
+        lc.save();
+        lc.translate(halfW, halfH);
+
+        // (A) 裂环 O 锁合瞬间，以 O 圆心向外荡出一圈极克制小米橙微光圆环 + 对角双裂隙微芒 (3.38s -> 4.04s)!
+        const oPulse = seg(t, 3.38, 4.04);
+        if (oPulse > 0 && oPulse < 1) {
+          const p = CURVE.sparkOut(oPulse);
+          const alpha = (1 - p) * (1 - p) * 0.72;
+          lc.save();
+          lc.scale(sc, sc);
+          lc.translate(-MIMO_CX, -MIMO_CY);
+          lc.globalAlpha = alpha;
+          lc.strokeStyle = MI_ORANGE;
+          lc.lineWidth = lerp(0.55, 0.08, p);
+          lc.beginPath();
+          lc.arc(O_CX, O_CY, lerp(O_R, O_R + 5.8, p), 0, Math.PI * 2);
+          lc.stroke();
+
+          // 裂环 O 精确 180° 对称两处对角裂口 (-132° 与 +48°) 闪掠精致橙白微光点！
+          const gapEnv = Math.sin(seg(oPulse, 0.0, 0.55) * Math.PI);
+          if (gapEnv > 0.01) {
+            for (const deg of [-132, 48]) {
+              const rad = (deg * Math.PI) / 180;
+              const gx = O_CX + Math.cos(rad) * O_R;
+              const gy = O_CY + Math.sin(rad) * O_R;
+              lc.globalAlpha = gapEnv * 0.90;
+              lc.fillStyle = MI_ORANGE;
+              lc.beginPath();
+              lc.arc(gx, gy, lerp(1.3, 0.3, oPulse), 0, Math.PI * 2);
+              lc.fill();
+            }
+          }
+          lc.restore();
+        }
+
+        // (B) 七笔各自独立硬裁剪模具逐一高速构建 (2.22s -> 3.58s)
+        if (fullLockMix < 0.999) {
+          lc.save();
+          lc.scale(sc, sc);
+          lc.translate(-MIMO_CX, -MIMO_CY);
+
+          // 1) M1 连续折臂 + 右柱 (2.22s -> 2.86s)
+          const pM1V = CURVE.strokeFast(seg(t, 2.22, 2.86));
+          if (pM1V > 0.002) {
+            lc.save();
+            lc.clip(MIMO_2D.m1VBar);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            const tip = strokeLut(lc, M1_VBAR_LUT, pM1V, 4.0);
+            if (tip && pM1V < 0.92) {
+              lc.fillStyle = MI_ORANGE;
+              lc.globalAlpha = (1 - pM1V) * 0.85;
+              lc.beginPath();
+              lc.arc(tip.x, tip.y, 1.55, 0, Math.PI * 2);
+              lc.fill();
+            }
+            lc.restore();
+          }
+
+          // 2) M1 标志性断笔左竖柱：自底向上干脆升锁，精准留出上方科技断口 (2.40s -> 2.88s)
+          const pM1S = CURVE.stemSnap(seg(t, 2.40, 2.88));
+          if (pM1S > 0.002) {
+            lc.save();
+            lc.clip(MIMO_2D.m1Stem);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            lc.lineWidth = 4.0;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(93.06, 22.4);
+            lc.lineTo(93.06, lerp(22.4, 9.0, pM1S));
+            lc.stroke();
+            lc.restore();
+          }
+
+          // 3) 居中 I 纯粹竖柱：自顶向下利落切入 (2.46s -> 2.96s)
+          const pI = CURVE.strokeFast(seg(t, 2.46, 2.96));
+          if (pI > 0.002) {
+            lc.save();
+            lc.clip(MIMO_2D.iBar);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            lc.lineWidth = 4.0;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(116.88, 1.9);
+            lc.lineTo(116.88, lerp(1.9, 22.4, pI));
+            lc.stroke();
+            lc.restore();
+          }
+
+          // 4) M2 连续折臂 + 右柱 (2.56s -> 3.22s)
+          const pM2V = CURVE.strokeFast(seg(t, 2.56, 3.22));
+          if (pM2V > 0.002) {
+            lc.save();
+            lc.clip(MIMO_2D.m2VBar);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            const tip = strokeLut(lc, M2_VBAR_LUT, pM2V, 4.0);
+            if (tip && pM2V < 0.92) {
+              lc.fillStyle = MI_ORANGE;
+              lc.globalAlpha = (1 - pM2V) * 0.85;
+              lc.beginPath();
+              lc.arc(tip.x, tip.y, 1.55, 0, Math.PI * 2);
+              lc.fill();
+            }
+            lc.restore();
+          }
+
+          // 5) M2 标志性断笔左竖柱 (2.74s -> 3.22s)
+          const pM2S = CURVE.stemSnap(seg(t, 2.74, 3.22));
+          if (pM2S > 0.002) {
+            lc.save();
+            lc.clip(MIMO_2D.m2Stem);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            lc.lineWidth = 4.0;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(123.71, 22.4);
+            lc.lineTo(123.71, lerp(22.4, 9.0, pM2S));
+            lc.stroke();
+            lc.restore();
+          }
+
+          // 6 & 7) 裂环 O 双对称圆弧沿精确圆心 (155.02, 12.00) 180° 同步顺时针旋锁 (2.82s -> 3.58s)!
+          const pO = CURVE.orbitArc(seg(t, 2.82, 3.58));
+          if (pO > 0.002) {
+            // 右上弧：-126° -> +42°
+            lc.save();
+            lc.clip(MIMO_2D.oTop);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            lc.lineWidth = 4.4;
+            lc.lineCap = "round";
+            const a0T = (-126 * Math.PI) / 180;
+            const a1T = lerp(a0T, (42 * Math.PI) / 180, pO);
+            lc.beginPath();
+            lc.arc(O_CX, O_CY, O_R, a0T, a1T, false);
+            lc.stroke();
+            lc.restore();
+
+            // 左下弧：+54° -> +224° (严格 180° 对称同步旋锁！)
+            lc.save();
+            lc.clip(MIMO_2D.oBot);
+            lc.strokeStyle = MIMO_OBSIDIAN;
+            lc.lineWidth = 4.4;
+            lc.lineCap = "round";
+            const a0B = (54 * Math.PI) / 180;
+            const a1B = lerp(a0B, (224 * Math.PI) / 180, pO);
+            lc.beginPath();
+            lc.arc(O_CX, O_CY, O_R, a0B, a1B, false);
+            lc.stroke();
+            lc.restore();
+          }
+
+          lc.restore();
+        }
+
+        // (C) 100% 官方原版无损碳黑 MIMO 锁合填充 + 45° 拉丝钛白高光横掠
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.scale(sc, sc);
+          lc.translate(-MIMO_CX, -MIMO_CY);
+          lc.globalAlpha = fullLockMix;
+          lc.fillStyle = MIMO_OBSIDIAN;
+          lc.fill(MIMO_FULL_2D);
+
+          const sheenP = CURVE.shiftSettle(seg(t, 3.74, 4.68));
+          if (sheenP > 0.001 && sheenP < 0.999) {
+            lc.save();
+            lc.clip(MIMO_FULL_2D);
+            const sweepX = lerp(78, 178, sheenP);
+            const sg = lc.createLinearGradient(sweepX - 10, 0, sweepX + 10, 24);
+            sg.addColorStop(0, "rgba(255,255,255,0)");
+            sg.addColorStop(0.5, "rgba(255,255,255,0.46)");
+            sg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.90;
+            lc.fillStyle = sg;
+            lc.fillRect(88, 0, 82, 24);
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 标尺与橙核蓄势 -> Act 2 MIMO 七笔精密构筑 -> Act 3 官方冠顶 Xiaomi）
+       *    100% 忠实还原官方 mimo_studio_favicon.png & xiaomimimo.svg 的上下锁定构图 (Xiaomi 上 / MIMO 下)
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：主图形标 MIMO + 冠顶官方定制矢量 Xiaomi
+        if (t >= 2.18) {
+          // 顺着裂环 O 定格与扫光优雅下移 56px，为上方官方 Xiaomi 字标让出黄金美学空间！
+          const shiftP = CURVE.shiftSettle(seg(t, 3.84, 4.82));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 + 56;
+          const logoY = lerp(H * 0.5, logoEndY, shiftP);
+
+          renderLogoBuffer(t);
+          const drawW = logoBuf.width * 0.5;  // 720px (精确匹配 8.4x 舞台比例!)
+          const drawH = logoBuf.height * 0.5; // 280px
+          c.save();
+          c.translate(logoX, logoY);
+          c.drawImage(logoBuf, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          c.restore();
+
+          // 4. 正上方居中 100% 官方原版 6 字母定制矢量 "Xiaomi" 逐字破线升起 (4.10s -> 5.06s)
+          if (t >= 4.08) {
+            // xiaomimimo-text.svg Xiaomi 宽 83.06, 高 20.0 -> 放大 4.55 倍: 宽 378px, 高 91px，优雅呼应下方 618px 宽 MIMO！
+            const textScale = 4.55;
+            const textOriginX = W * 0.5 - XIAOMI_CX * textScale;
+            // MIMO 顶边位于 logoEndY - 10 * 8.4 = logoEndY - 84px = 512px；留 46px 净间距 -> Xiaomi 底边在 466px!
+            const mimoTopFinal = logoEndY - 10.0 * MIMO_SCALE_STAGE;
+            const textTopY = mimoTopFinal - 46 - 22.0 * textScale;
+
+            const liveMimoTop = logoY - 10.0 * MIMO_SCALE_STAGE;
+            const clipTop = textTopY - 8;
+            const clipBottom = Math.min(textTopY + 23.0 * textScale, liveMimoTop - 12);
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 260, clipTop, 520, clipH);
+              c.clip();
+
+              for (let i = 0; i < XIAOMI_LETTER_2D.length; i++) {
+                const delay = i * 0.032; // X - i - a - o - m - i 32ms 流畅接力浮起
+                const cp = CURVE.wordReveal(seg(t, 4.10 + delay, 4.90 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = XIAOMI_SLATE;
+                  c.fill(XIAOMI_LETTER_2D[i], "evenodd");
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.08;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.60 && t <= 3.56) {
+          // 序幕冲峰 + MIMO 七笔精密构筑 + 裂环 O 旋锁段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.60) / 1.96) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

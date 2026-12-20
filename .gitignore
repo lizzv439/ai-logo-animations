@@ -1,0 +1,12 @@
+# Regenerable lossless audio intermediates & extracted frames
+*.wav
+AI_全家福60秒大片/assets/
+AI_全家福60秒大片/segments/
+
+# Temporary headless browser profiles & local audit dumps
+.chrome_profile*/
+*/preview_keyframes*/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

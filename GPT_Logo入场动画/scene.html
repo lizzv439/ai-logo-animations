@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>ChatGPT Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        billiardOut:  makeAECurve(0, 100),   // 台球狠冲刹停：圆点落入、节点分裂、六边形破壳
+        dropIn:       makeAECurve(100, 0),   // 落体冲峰加速：6节点螺旋坍缩冲峰（铁律二：峰速切入下一幕！）
+        pendulum:     makeAECurve(100, 100), // 强力钟摆：呼吸与几何连线
+        latePush:     makeAECurve(100, 33),  // 后段发力蓄势
+        filament:     makeAECurve(85, 88),   // 6瓣切线导引墨锋
+        ribbonGrow:   makeAECurve(86, 94),   // 6瓣官方丝带编织灌注
+        vortexSpin:   makeAECurve(22, 100),  // 承接坍缩最高初速（初速陡高！）-> 超长空气轴承归正！
+        spatialScale: makeAECurve(20, 100),  // 承接峰速舒展
+        liftShift:    makeAECurve(58, 100),  // Logo 顺势优雅微抬
+        wordReveal:   makeAECurve(15, 100),  // 下方 ChatGPT 丝滑破线浮起
+        softSettle:   makeAECurve(60, 100),  // 柔和融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. OpenAI 官方 Blossom 100% 精确矢量路径与 6 瓣中心骨架 LUT
+       * ========================================================================== */
+      const OFFICIAL_SVG_D =
+        "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z";
+
+      const OFFICIAL_PATH_2D = new Path2D(OFFICIAL_SVG_D);
+      const LOGO_CX = 12.0101;
+      const LOGO_CY = 11.9973;
+
+      function buildPetalSpine() {
+        const raw = [];
+        const p0x = -0.52, p0y = -3.932;
+        const p1ax = 6.114, p1ay = -0.101;
+        for (let i = 0; i <= 48; i++) {
+          const f = i / 48;
+          raw.push({ x: lerp(p0x, p1ax, f), y: lerp(p0y, p1ay, f), w: lerp(1.36, 1.44, f) });
+        }
+        const bcx = 5.689, bcy = 0.635, br = 0.85;
+        for (let i = 1; i <= 20; i++) {
+          const f = i / 20;
+          const ang = lerp(-Math.PI / 3, 0, f);
+          raw.push({ x: bcx + br * Math.cos(ang), y: bcy + br * Math.sin(ang), w: lerp(1.44, 1.88, f) });
+        }
+        for (let i = 1; i <= 36; i++) {
+          const f = i / 36;
+          raw.push({ x: 6.539, y: lerp(0.635, 5.938, f), w: 1.92 });
+        }
+        const acx = 1.2498, acy = 5.9375, ar = 5.280;
+        for (let i = 1; i <= 108; i++) {
+          const f = i / 108;
+          const ang = lerp(0, (156 * Math.PI) / 180, f);
+          raw.push({ x: acx + ar * Math.cos(ang), y: acy + ar * Math.sin(ang), w: 1.96 });
+        }
+        const cum = [0];
+        for (let i = 1; i < raw.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+        }
+        const totalLen = cum[cum.length - 1];
+        const SAMPLES = 240;
+        const lut = [];
+        let j = 0;
+        for (let i = 0; i <= SAMPLES; i++) {
+          const target = (i / SAMPLES) * totalLen;
+          while (j < cum.length - 2 && cum[j + 1] < target) j++;
+          const segLen = cum[j + 1] - cum[j] || 1;
+          const local = (target - cum[j]) / segLen;
+          lut.push({
+            x: lerp(raw[j].x, raw[j + 1].x, local),
+            y: lerp(raw[j].y, raw[j + 1].y, local),
+            w: lerp(raw[j].w, raw[j + 1].w, local),
+          });
+        }
+        return lut;
+      }
+
+      const PETAL_SPINE = buildPetalSpine();
+      const SIX_SPINES = Array.from({ length: 6 }, (_, k) => {
+        const a = (k * Math.PI) / 3;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        return PETAL_SPINE.map((pt) => ({
+          x: pt.x * ca - pt.y * sa,
+          y: pt.x * sa + pt.y * ca,
+          w: pt.w,
+        }));
+      });
+
+      const HEX_VERTS = Array.from({ length: 6 }, (_, k) => {
+        const a = -Math.PI / 2 + (k * Math.PI) / 3;
+        return { x: 3.0 * Math.cos(a), y: 3.0 * Math.sin(a) };
+      });
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+      const INK = "#0c0d0f";
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：ChatGPT 经典思考黑点 -> 6 维思维节点神经图谱 -> 螺旋坍缩冲峰
+       *    时间段：0.00s -> 2.38s（在 2.28s 峰速坍缩瞬间无缝衔接 Act 2！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.48) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 0.98s): 经典 ChatGPT 思考黑圆点落入 + 深度思考呼吸脉动 ---
+        if (t >= 0.06 && t < 1.32) {
+          const pop = CURVE.billiardOut(seg(t, 0.08, 0.44));
+          const breathe = Math.sin(seg(t, 0.36, 1.02) * Math.PI); // 温润深呼吸一次
+          const splitFade = 1 - CURVE.billiardOut(seg(t, 0.96, 1.24));
+
+          // 思考呼吸时向外荡出两圈极淡精密扫描雷达细环，营造“推理/感知”的高级科技仪式感
+          for (let ring = 0; ring < 2; ring++) {
+            const rp = CURVE.billiardOut(seg(t, 0.34 + ring * 0.24, 1.12 + ring * 0.24));
+            if (rp > 0.005 && rp < 0.995) {
+              const rRad = lerp(24, 178 + ring * 52, rp);
+              const rAlpha = (1 - rp) * (1 - rp) * (0.24 - ring * 0.06);
+              c.save();
+              c.globalAlpha = rAlpha;
+              c.strokeStyle = INK;
+              c.lineWidth = lerp(2.0, 0.6, rp);
+              c.beginPath();
+              c.arc(0, 0, rRad, 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+          }
+
+          // 实心思考圆点主体（从 0 冲出 -> 26px 呼吸涨到 34px -> 分裂瞬间收缩交棒给 6 节点）
+          const dotR = lerp(0, 25, pop) + 8.5 * breathe - 16 * (1 - splitFade);
+          if (dotR > 0.5 && splitFade > 0.01) {
+            c.save();
+            c.globalAlpha = clamp01(pop * 1.8) * splitFade;
+            c.fillStyle = INK;
+            c.beginPath();
+            c.arc(0, 0, Math.max(0.5, dotR), 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+          }
+        }
+
+        // --- Beat 1B (0.94s -> 2.38s): 1 变 6 思维节点轨道阵 + 精密神经网络连线 + 落体式螺旋坍缩冲峰 ---
+        if (t >= 0.92 && t <= 2.42) {
+          // 1. 径向扩展 (0.96s -> 1.56s, AE 0/100) -> 2. 落体加速向心坍缩冲峰 (1.64s -> 2.28s, AE 100/0!)
+          const expandP = CURVE.billiardOut(seg(t, 0.96, 1.62));
+          const collapseP = CURVE.dropIn(seg(t, 1.64, 2.28));
+          const orbitR = lerp(0, 146, expandP) * (1 - collapseP) + 18 * collapseP;
+
+          // 旋转角动量：展开时轻盈缓旋 (+28°)，坍缩阶段走 AE(100/0) 急剧加速顺时针猛冲 +155° 至最高角速度！
+          const orbitRot =
+            lerp(-Math.PI / 6, Math.PI / 18, CURVE.softSettle(seg(t, 0.96, 1.66))) +
+            lerp(0, (152 * Math.PI) / 180, collapseP);
+
+          // 整个序幕在 2.28s 峰速坍缩瞬间极快交棒隐退给 Act 2 正六边形破壳
+          const handoffAlpha = 1 - CURVE.billiardOut(seg(t, 2.24, 2.40));
+
+          if (handoffAlpha > 0.005) {
+            const nodes = Array.from({ length: 6 }, (_, k) => {
+              const a = orbitRot - Math.PI / 2 + (k * Math.PI) / 3;
+              return { x: Math.cos(a) * orbitR, y: Math.sin(a) * orbitR, a };
+            });
+
+            // (a) 精密外切虚圆轨道参考环（极克制的工业制图美学，0.10 透明度）
+            const guideFade = Math.sin(clamp01((t - 0.98) / 1.24) * Math.PI);
+            if (guideFade > 0.01 && orbitR > 16) {
+              c.save();
+              c.globalAlpha = guideFade * 0.13 * handoffAlpha;
+              c.strokeStyle = INK;
+              c.lineWidth = 1.2;
+              c.beginPath();
+              c.arc(0, 0, orbitR, 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+
+            // (b) 神经网络推理连线：外正六边形边框 + 内部六芒星交错弦线（精准呼应后续六瓣拓扑！）
+            const netDraw = CURVE.billiardOut(seg(t, 1.12, 1.72));
+            const netFade = (1 - CURVE.softSettle(seg(t, 1.98, 2.28))) * handoffAlpha;
+            if (netDraw > 0.01 && netFade > 0.01) {
+              // 内弦三角交错线（极细淡墨灰，建立精密智能感）
+              c.save();
+              c.globalAlpha = netFade * 0.22;
+              c.strokeStyle = INK;
+              c.lineWidth = 1.2;
+              for (let k = 0; k < 6; k++) {
+                const a = nodes[k];
+                const b = nodes[(k + 2) % 6];
+                c.beginPath();
+                c.moveTo(a.x, a.y);
+                c.lineTo(lerp(a.x, b.x, netDraw), lerp(a.y, b.y, netDraw));
+                c.stroke();
+              }
+              // 外正六边形轮廓连线（清晰利落）
+              c.globalAlpha = netFade * 0.56;
+              c.lineWidth = 1.8;
+              for (let k = 0; k < 6; k++) {
+                const a = nodes[k];
+                const b = nodes[(k + 1) % 6];
+                c.beginPath();
+                c.moveTo(a.x, a.y);
+                c.lineTo(lerp(a.x, b.x, netDraw), lerp(a.y, b.y, netDraw));
+                c.stroke();
+              }
+              c.restore();
+            }
+
+            // (c) 6 枚思维节点本身 + 螺旋冲峰时的切线拖尾丝（加速越狠拖尾越锋利！）
+            const nodeR = lerp(13.5, 10.5, expandP) * lerp(1, 0.78, collapseP);
+            c.save();
+            c.globalAlpha = handoffAlpha;
+            c.fillStyle = INK;
+            c.strokeStyle = INK;
+            c.lineCap = "round";
+
+            for (let k = 0; k < 6; k++) {
+              const n = nodes[k];
+              // 坍缩冲峰阶段，每颗节点后方拖出饱满切线弧光尾迹，力量感拉满！
+              if (collapseP > 0.03) {
+                const arcSpan = 0.68 * collapseP;
+                c.save();
+                c.globalAlpha = handoffAlpha * 0.68 * collapseP;
+                c.lineWidth = nodeR * 1.25;
+                c.beginPath();
+                c.arc(0, 0, orbitR, n.a - arcSpan, n.a);
+                c.stroke();
+                c.restore();
+              }
+
+              c.beginPath();
+              c.arc(n.x, n.y, nodeR, 0, Math.PI * 2);
+              c.fill();
+            }
+            c.restore();
+
+            // (d) 坍缩临门一脚的核心聚能亮点 (1.96s -> 2.34s)
+            const coreBuild = CURVE.latePush(seg(t, 1.96, 2.28));
+            if (coreBuild > 0.01) {
+              c.save();
+              c.globalAlpha = coreBuild * handoffAlpha;
+              c.fillStyle = INK;
+              c.beginPath();
+              c.arc(0, 0, lerp(3, 18, coreBuild), 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：峰速引爆正六边形晶核 -> 6 瓣切线墨锋涡旋编织 -> 官方无损锁合
+       *    起始时间严格锁死在 Act 1 峰速坍缩帧 t = 2.24s（速度无缝衔接不断零！）
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.20) return;
+
+        const unit = (bw * 0.68) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.62, 3.82));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // 官方原版 100% 精确矢量硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-LOGO_CX, -LOGO_CY);
+        lc.clip(OFFICIAL_PATH_2D);
+        lc.translate(LOGO_CX, LOGO_CY);
+
+        // (1) 六瓣沿精确骨架 14ms 精密光圈接力灌注，既灵动又高度保持六重对称！
+        if (t >= 2.44 && fullLockMix < 0.999) {
+          lc.lineCap = "round";
+          lc.lineJoin = "round";
+          lc.strokeStyle = INK;
+
+          for (let k = 0; k < 6; k++) {
+            const delay = k * 0.014;
+            const p = CURVE.ribbonGrow(seg(t, 2.46 + delay, 3.60 + delay));
+            if (p <= 0.002) continue;
+
+            const spine = SIX_SPINES[k];
+            const maxIdx = Math.min(spine.length - 1, Math.floor(p * (spine.length - 1)));
+            for (let i = 0; i < maxIdx; i += 2) {
+              const a = spine[i];
+              const b = spine[Math.min(maxIdx, i + 2)];
+              const headDist = (maxIdx - i) / 15;
+              const taper = p > 0.92 ? 1 : lerp(0.48, 1.0, clamp01(headDist));
+              lc.lineWidth = a.w * taper;
+              lc.beginPath();
+              lc.moveTo(a.x, a.y);
+              lc.lineTo(b.x, b.y);
+              lc.stroke();
+            }
+          }
+        }
+
+        // (2) 100% 官方原版矢量无损锁合填充
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.fillStyle = INK;
+          lc.fill(OFFICIAL_PATH_2D);
+          lc.restore();
+        }
+
+        // (3) 45° 黑曜陶瓷高光掠影 (3.92s -> 4.80s)
+        const sheenP = CURVE.liftShift(seg(t, 3.92, 4.80));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-18, 18, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 5.5, sweepPos - 5.5, sweepPos + 5.5, sweepPos + 5.5);
+          sg.addColorStop(0, "rgba(255,255,255,0)");
+          sg.addColorStop(0.5, "rgba(255,255,255,0.48)");
+          sg.addColorStop(1, "rgba(255,255,255,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.76;
+          lc.fillStyle = sg;
+          lc.fillRect(-15, -15, 30, 30);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 officialPath 硬裁剪
+
+        // (B) 锁合瞬间极精致墨灰轮廓收束脉冲 (3.56s -> 4.08s)
+        const lockPulse = seg(t, 3.56, 4.08);
+        if (lockPulse > 0 && lockPulse < 1) {
+          const env = Math.sin(Math.pow(lockPulse, 0.55) * Math.PI);
+          const expand = 1 + 0.028 * CURVE.billiardOut(lockPulse);
+          lc.save();
+          lc.scale(unit * expand, unit * expand);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.strokeStyle = "rgba(18, 20, 26, 0.26)";
+          lc.lineWidth = lerp(0.26, 0.06, lockPulse);
+          lc.globalAlpha = env * 0.85;
+          lc.stroke(OFFICIAL_PATH_2D);
+          lc.restore();
+        }
+
+        // (C) 前沿 6 道精密切线墨锋导引丝 (2.34s -> 3.64s)
+        if (t >= 2.34 && t <= 3.66) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.lineCap = "round";
+          lc.lineJoin = "round";
+
+          for (let k = 0; k < 6; k++) {
+            const delay = k * 0.014;
+            const headP = CURVE.filament(seg(t, 2.36 + delay, 3.38 + delay));
+            const tailP = CURVE.ribbonGrow(seg(t, 2.52 + delay, 3.50 + delay));
+            const fadeOut = 1 - CURVE.softSettle(seg(t, 3.26 + delay, 3.54 + delay));
+            if (headP <= 0.005 || fadeOut <= 0.005) continue;
+
+            const spine = SIX_SPINES[k];
+            const iEnd = Math.min(spine.length - 1, Math.floor(headP * (spine.length - 1)));
+            const iStart = Math.max(0, Math.min(iEnd - 1, Math.floor(Math.max(0, tailP - 0.20) * (spine.length - 1))));
+            if (iEnd <= iStart) continue;
+
+            lc.save();
+            lc.globalAlpha = fadeOut * 0.26;
+            lc.strokeStyle = "#3a404d";
+            lc.lineWidth = 0.62;
+            lc.beginPath();
+            lc.moveTo(spine[iStart].x, spine[iStart].y);
+            for (let i = iStart + 2; i <= iEnd; i += 2) lc.lineTo(spine[i].x, spine[i].y);
+            lc.lineTo(spine[iEnd].x, spine[iEnd].y);
+            lc.stroke();
+
+            lc.globalAlpha = fadeOut * 0.94;
+            lc.strokeStyle = INK;
+            lc.lineWidth = 0.26;
+            lc.stroke();
+
+            const tip = spine[iEnd];
+            const tipR = 0.50 * fadeOut * (1 - 0.25 * headP);
+            if (tipR > 0.05) {
+              lc.fillStyle = INK;
+              lc.beginPath();
+              lc.arc(tip.x, tip.y, tipR, 0, Math.PI * 2);
+              lc.fill();
+            }
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        // (D) 峰速破壳瞬间：中心正六边形晶核 + 秩序波纹 (2.22s -> 3.45s)
+        if (t >= 2.22 && t < 3.48) {
+          lc.save();
+          lc.scale(unit, unit);
+
+          const hexPop = CURVE.billiardOut(seg(t, 2.24, 2.66));
+          const hexFade = 1 - CURVE.softSettle(seg(t, 3.06, 3.42));
+          if (hexPop > 0.005 && hexFade > 0.005) {
+            const hs = lerp(0.18, 1.0, hexPop);
+            lc.save();
+            lc.scale(hs, hs);
+            lc.globalAlpha = clamp01(hexPop * 1.5) * hexFade * 0.88;
+            lc.strokeStyle = INK;
+            lc.lineWidth = lerp(0.56, 0.22, hexPop);
+            lc.lineJoin = "miter";
+            lc.beginPath();
+            HEX_VERTS.forEach((v, idx) => {
+              if (idx === 0) lc.moveTo(v.x, v.y);
+              else lc.lineTo(v.x, v.y);
+            });
+            lc.closePath();
+            lc.stroke();
+            lc.restore();
+          }
+
+          const waveP = CURVE.billiardOut(seg(t, 2.24, 3.06));
+          if (waveP > 0.001 && waveP < 0.999) {
+            const waveR = lerp(2.0, 15.2, waveP);
+            const waveAlpha = (1 - waveP) * (1 - waveP) * 0.34;
+            lc.save();
+            lc.globalAlpha = waveAlpha;
+            lc.strokeStyle = "#16181d";
+            lc.lineWidth = lerp(0.28, 0.05, waveP);
+            lc.beginPath();
+            lc.arc(0, 0, waveR, 0, Math.PI * 2);
+            lc.stroke();
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 序幕 -> Act 2 高潮编织 -> Act 3 优雅微抬 & ChatGPT）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（思考圆点 -> 6维神经网络节点 -> 螺旋坍缩冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：Logo 本体与下方 ChatGPT 字标
+        if (t >= 2.20) {
+          const baseLogoSize = 264;
+          const fontSize = 92;
+          const verticalGap = 50;
+
+          // 承接 Act 1 峰速顺时针旋转角动量：AE(22/100) 初速陡高、尾段极其绵长丝滑归正至 0°！
+          const spinP = CURVE.vortexSpin(seg(t, 2.24, 4.42));
+          const rotRad = lerp((-165 * Math.PI) / 180, 0, spinP);
+
+          const scaleP = CURVE.spatialScale(seg(t, 2.24, 3.96));
+          const scale = lerp(0.46, 1.0, scaleP);
+
+          // 在主旋转长尾未归零时顺势向上轻抬 72px，衔接零卡顿
+          const liftP = CURVE.liftShift(seg(t, 3.96, 4.92));
+          const logoX = W * 0.5;
+          const logoStartY = H * 0.5;
+          const logoEndY = H * 0.5 - 72;
+          const logoY = lerp(logoStartY, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.68;
+          c.save();
+          c.translate(logoX, logoY);
+          c.rotate(rotRad);
+          c.scale(scale, scale);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 正下方居中 "ChatGPT" 字标优雅破线浮现 (4.18s -> 5.14s)，之后 0.86s 稳健定格！
+          if (t >= 4.18) {
+            const wordText = "ChatGPT";
+            const chars = Array.from(wordText);
+            c.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif`;
+            const letterSpacing = -fontSize * 0.028;
+            const charWidths = chars.map((ch) => c.measureText(ch).width);
+            const wordWidth =
+              charWidths.reduce((a, b) => a + b, 0) + (chars.length - 1) * letterSpacing;
+
+            const startX = W * 0.5 - wordWidth * 0.5;
+            const textTopY = logoEndY + baseLogoSize * 0.5 + verticalGap;
+            const textBaselineY = textTopY + fontSize * 0.80;
+
+            const clipTop = Math.max(textTopY - 14, logoY + baseLogoSize * 0.5 * scale + 12);
+            const clipBottom = textBaselineY + fontSize * 0.24;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(startX - 40, clipTop, wordWidth + 80, clipH);
+              c.clip();
+
+              c.fillStyle = INK;
+              c.textBaseline = "alphabetic";
+
+              let cursorX = startX;
+              for (let i = 0; i < chars.length; i++) {
+                const delay = i * 0.030;
+                const cp = CURVE.wordReveal(seg(t, 4.20 + delay, 4.98 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.fillText(chars[i], cursorX, textBaselineY + riseY);
+                  c.restore();
+                }
+                cursorX += charWidths[i] + letterSpacing;
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow =
+          (t > 0.08 && t < 0.42) ||
+          (t > 0.94 && t < 5.05);
+
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        // 在 1.95s~3.55s 螺旋冲峰交接 + 六瓣高速编织阶段给满 180°~220° 电影动态模糊，
+        // 其余移动段给克制丝滑的 140°~180° 快门
+        let shutterFrac = 0.42;
+        if (t >= 1.75 && t <= 3.65) {
+          const peak = Math.sin(clamp01((t - 1.75) / 1.90) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

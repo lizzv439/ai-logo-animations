@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>Grok Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        horizonOut:  makeAECurve(0, 100),   // 奇点坍缩、引力视界展开、引力震波
+        cometPeak:   makeAECurve(90, 0),    // 相对论彗刃沿 -45° 峰速冲刺（铁律二：峰速破环！）
+        slashPierce: makeAECurve(10, 100),  // 彗刃一气呵成洞穿黑洞事件视界
+        arcSweep:    makeAECurve(16, 100),  // 左右双相对论吸积弧双向合拢
+        liftShift:   makeAECurve(58, 100),  // Logo 笃定上抬让位 & 液态铂银扫光
+        wordReveal:  makeAECurve(15, 100),  // 官方定制矢量 Grok 逐字破线浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和无损锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. Grok (xAI) 100% 官方原版黑洞奇点破环矢量 + 官方 4 字母定制矢量字标 (Grok)
+       *    美学性格：星际穿越式极致黑白单色重工（#0B0C0F 视界黑 + 银灰引力轨）
+       * ========================================================================== */
+      // Subpath 1: 右上破空彗刃 + 右下黑洞吸积弧
+      const GROK_RIGHT_D =
+        "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292z";
+
+      // Subpath 2: 左上黑洞吸积弧 + 左下刺出奇点尾锋
+      const GROK_LEFT_D =
+        "M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815z";
+
+      const GROK_RIGHT_2D = new Path2D(GROK_RIGHT_D);
+      const GROK_LEFT_2D  = new Path2D(GROK_LEFT_D);
+      const GROK_FULL_2D  = new Path2D(`${GROK_RIGHT_D} ${GROK_LEFT_D}`);
+
+      const LOGO_CX = 12.0;
+      const LOGO_CY = 12.0;
+      const RING_CX = 11.75;
+      const RING_CY = 11.75;
+
+      // 官方 grok-text.svg 严格 4 字母独立矢量 (viewBox="0 0 63 24", 精确边界 [2.00..60.60], centerX=31.30)
+      const GROK_LETTERS_D = [
+        // G
+        "M11.228 22C5.447 22 2 17.802 2 12.078 2 6.3 5.57 2 11.341 2c4.51 0 7.811 2.311 8.59 6.611h-3.463c-.51-2.445-2.55-3.816-5.127-3.816-4.16 0-5.986 3.601-5.986 7.283 0 3.682 1.826 7.256 5.986 7.256 3.973 0 5.717-2.876 5.852-5.267h-5.986v-2.783h9.046l-.015 1.455c0 5.406-2.203 9.261-9.01 9.261z",
+        // r
+        "M22.826 21.645V9.955l2.55-2.204h5.422v2.58H25.86v11.314h-3.033z",
+        // o (含中心镂空，evenodd 填充)
+        "M38.22 21.968c-4.51 0-6.952-3.198-6.952-7.283 0-4.112 2.443-7.283 6.952-7.283 4.537 0 6.952 3.17 6.952 7.283 0 4.085-2.415 7.283-6.952 7.283zm-3.785-7.283c0 3.17 1.718 4.756 3.785 4.756 2.094 0 3.785-1.585 3.785-4.756 0-3.172-1.691-4.784-3.785-4.784-2.067 0-3.785 1.612-3.785 4.784z",
+        // k
+        "M47.419 21.645V2.457h3.033V15.12l6.415-7.369h3.678l-5.772 6.316 5.825 7.578h-3.624l-4.717-6.512-1.805-.012v6.524h-3.033z",
+      ];
+      const GROK_LETTER_2D = GROK_LETTERS_D.map((d) => new Path2D(d));
+      const TEXT_CENTER_X = 31.30;
+
+      const GROK_BLACK  = "#0B0C0F";
+      const GROK_STEEL  = "#6D7686";
+      const GROK_SILVER = "#CFD5DF";
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：奇点坍缩 -> 黑洞事件视界双吸积环 -> 相对论彗刃沿 -45° 峰速冲刺
+       *    时间段：0.00s -> 2.48s（在 2.22s 相对论峰速洞穿事件视界，无缝引爆 Act 2！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.52) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const baseLogoSize = 256;
+        const unit = baseLogoSize / 24; // 10.667px per SVG unit
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 2.44s): 引力奇点凝聚 + 精确对应 Grok 黑洞圆环半径的事件视界双环 ---
+        if (t >= 0.08 && t <= 2.46) {
+          const openP = CURVE.horizonOut(seg(t, 0.08, 1.04));
+          const ringFade = 1 - CURVE.softSettle(seg(t, 2.04, 2.44));
+
+          if (openP > 0.005 && ringFade > 0.005) {
+            const ringR = 7.45 * unit * lerp(0.18, 1.0, openP); // 精确对齐官方黑洞吸积环半径 79.5px！
+            const outerR = ringR * 1.48;
+            const orbitSpin = seg(t, 0.08, 2.44) * Math.PI * 1.65;
+
+            // 1) 主事件视界细环
+            c.save();
+            c.globalAlpha = clamp01(openP * 1.8) * ringFade * 0.85;
+            c.strokeStyle = GROK_SILVER;
+            c.lineWidth = 1.6;
+            c.beginPath();
+            c.arc(0, 0, ringR, 0, Math.PI * 2);
+            c.stroke();
+
+            // 视界环上高速公转的对称引力双弧（黑白极简星际张力！）
+            c.strokeStyle = GROK_BLACK;
+            c.globalAlpha = clamp01(openP * 1.6) * ringFade * 0.72;
+            c.lineWidth = 2.4;
+            c.lineCap = "round";
+            c.beginPath();
+            c.arc(0, 0, ringR, orbitSpin - 0.55, orbitSpin + 0.55);
+            c.stroke();
+            c.beginPath();
+            c.arc(0, 0, ringR, orbitSpin + Math.PI - 0.55, orbitSpin + Math.PI + 0.55);
+            c.stroke();
+
+            // 2) 外层极淡相对论引力透镜虚环 + -45° 瞄准激光准线
+            c.strokeStyle = "rgba(207, 213, 223, 0.65)";
+            c.globalAlpha = clamp01(openP * 1.4) * ringFade;
+            c.lineWidth = 1.2;
+            c.beginPath();
+            c.arc(0, 0, outerR, 0, Math.PI * 2);
+            c.stroke();
+            c.restore();
+
+            // 3) 中心引力奇点核（0.08s -> 1.40s 先坍缩凝实后退隐，留白迎候彗刃洞穿）
+            const coreFade = 1 - CURVE.softSettle(seg(t, 1.04, 1.48));
+            if (coreFade > 0.005) {
+              const coreR = lerp(22, 6.5, openP) * coreFade;
+              c.save();
+              c.globalAlpha = clamp01(seg(t, 0.08, 0.24)) * coreFade;
+              c.fillStyle = GROK_BLACK;
+              c.beginPath();
+              c.arc(0, 0, coreR, 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+          }
+        }
+
+        // --- Beat 1B (1.10s -> 2.38s): 精确 -45° 相对论彗刃自右上外太空加速冲刺直逼黑洞视界 (AE 90/0)! ---
+        if (t >= 1.08 && t <= 2.40) {
+          const lockP = CURVE.horizonOut(seg(t, 1.10, 1.66));
+          const rushP = CURVE.cometPeak(seg(t, 1.52, 2.24));
+          const handoffFade = 1 - CURVE.horizonOut(seg(t, 2.20, 2.38));
+
+          if (lockP > 0.005 && handoffFade > 0.005) {
+            // 1) -45° 贯穿全画幅的极淡引力瞄准细线
+            const aimLen = 250 * lockP;
+            c.save();
+            c.globalAlpha = 0.65 * lockP * handoffFade;
+            const ag = c.createLinearGradient(aimLen, -aimLen, -aimLen, aimLen);
+            ag.addColorStop(0, "rgba(109, 118, 134, 0)");
+            ag.addColorStop(0.5, GROK_STEEL);
+            ag.addColorStop(1, "rgba(109, 118, 134, 0)");
+            c.strokeStyle = ag;
+            c.lineWidth = 1.4;
+            c.beginPath();
+            c.moveTo(aimLen, -aimLen);
+            c.lineTo(-aimLen, aimLen);
+            c.stroke();
+            c.restore();
+
+            // 2) 相对论锐利黑色彗刃（尖端沿 -45° 从右上 +275px 峰速突进至右上入口 +128px！）
+            const headDist = lerp(285, 118, rushP);
+            const spearLen = lerp(42, 168, rushP) * lockP;
+            const maxHalfW = lerp(3.5, 13.5, rushP) * lockP;
+
+            // 沿 -45° 方向向量：前锋 (-0.7071, +0.7071)，尾部 (+0.7071, -0.7071)
+            const hx =  headDist * 0.7071;
+            const hy = -headDist * 0.7071;
+            const tx = hx + spearLen * 0.7071;
+            const ty = hy - spearLen * 0.7071;
+            // 垂直于 -45° 的法向向量 (+0.7071, +0.7071)
+            const mx = lerp(hx, tx, 0.24);
+            const my = lerp(hy, ty, 0.24);
+
+            c.save();
+            c.globalAlpha = lockP * handoffFade;
+            const sg = c.createLinearGradient(tx, ty, hx, hy);
+            sg.addColorStop(0, "rgba(11, 12, 15, 0)");
+            sg.addColorStop(0.45, "rgba(11, 12, 15, 0.85)");
+            sg.addColorStop(1, GROK_BLACK);
+            c.fillStyle = sg;
+            c.beginPath();
+            c.moveTo(hx, hy); // 锐利前锋针尖
+            c.lineTo(mx + maxHalfW * 0.7071, my + maxHalfW * 0.7071);
+            c.lineTo(tx, ty); // 渐细拖尾
+            c.lineTo(mx - maxHalfW * 0.7071, my - maxHalfW * 0.7071);
+            c.closePath();
+            c.fill();
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：相对论彗刃洞穿黑洞视界 + 左右双吸积弧独立裁剪合拢 + 引力震波 + 液态银锋高光
+       *    分别在 GROK_RIGHT_2D 与 GROK_LEFT_2D 独立硬裁剪模具内精确灌注，缝隙零串漏！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.56) / 24; // 22.4px/unit，2.1x 超采样
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.42, 3.66));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 引力视界合拢瞬间的极克制单色引力微震波 (3.30s -> 3.98s)
+        const waveP = seg(t, 3.30, 3.98);
+        if (waveP > 0 && waveP < 1) {
+          const p = CURVE.horizonOut(waveP);
+          const alpha = (1 - p) * (1 - p) * 0.74;
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = alpha;
+          lc.strokeStyle = GROK_STEEL;
+          lc.lineWidth = lerp(0.40, 0.07, p);
+          lc.beginPath();
+          lc.arc(RING_CX, RING_CY, lerp(7.4, 14.2, p), 0, Math.PI * 2);
+          lc.stroke();
+          lc.restore();
+        }
+
+        if (fullLockMix < 0.999) {
+          // (B1) 独立硬裁剪模具 1: GROK_RIGHT_2D（右上彗刃穿刺 + 右下吸积弧顺时针合拢）
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.clip(GROK_RIGHT_2D);
+
+          // 1) 右上彗刃自 (24.8, -0.4) 沿 -45° 洞穿至中心 (8.6, 15.8) (2.22s -> 2.88s)
+          const pSlash1 = CURVE.slashPierce(seg(t, 2.22, 2.88));
+          if (pSlash1 > 0.002) {
+            const ex = lerp(24.8, 8.4, pSlash1);
+            const ey = lerp(-0.4, 16.0, pSlash1);
+            lc.strokeStyle = GROK_BLACK;
+            lc.lineWidth = 4.6;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(24.8, -0.4);
+            lc.lineTo(ex, ey);
+            lc.stroke();
+          }
+
+          // 2) 右下吸积弧顺时针扫掠合拢 (2.46s -> 3.42s)
+          const pArcR = CURVE.arcSweep(seg(t, 2.46, 3.42));
+          if (pArcR > 0.002) {
+            const a0 = (-22 * Math.PI) / 180;
+            const a1 = lerp(a0, (142 * Math.PI) / 180, pArcR);
+            lc.strokeStyle = GROK_BLACK;
+            lc.lineWidth = 6.2;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.arc(RING_CX, RING_CY, 7.2, a0, a1, false);
+            lc.stroke();
+          }
+          lc.restore();
+
+          // (B2) 独立硬裁剪模具 2: GROK_LEFT_2D（左下奇点尾锋刺出 + 左上吸积弧对称扫掠）
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.clip(GROK_LEFT_2D);
+
+          // 1) 承接彗刃穿透核心瞬间，左下尾锋自 (8.2, 16.0) 刺出至 (-0.5, 24.5) (2.52s -> 3.08s)
+          const pSlash2 = CURVE.slashPierce(seg(t, 2.52, 3.08));
+          if (pSlash2 > 0.002) {
+            const ex = lerp(8.2, -0.5, pSlash2);
+            const ey = lerp(16.0, 24.5, pSlash2);
+            lc.strokeStyle = GROK_BLACK;
+            lc.lineWidth = 5.4;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(8.2, 16.0);
+            lc.lineTo(ex, ey);
+            lc.stroke();
+          }
+
+          // 2) 左上吸积弧自左下顺时针向上绕环至顶部 (2.46s -> 3.42s)，与右下弧形成完美 180° 相对论旋涡对称！
+          const pArcL = CURVE.arcSweep(seg(t, 2.46, 3.42));
+          if (pArcL > 0.002) {
+            const a0 = (135 * Math.PI) / 180;
+            const a1 = lerp(a0, (325 * Math.PI) / 180, pArcL);
+            lc.strokeStyle = GROK_BLACK;
+            lc.lineWidth = 6.2;
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.arc(RING_CX, RING_CY, 7.2, a0, a1, false);
+            lc.stroke();
+          }
+          lc.restore();
+        }
+
+        // (C) 100% 官方原版无损视界黑锁合填充 + 沿彗刃轴向掠过的液态铂银高光
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = fullLockMix;
+          lc.fillStyle = GROK_BLACK;
+          lc.fill(GROK_FULL_2D);
+
+          // 液态铂银高光沿斜向掠过黑洞表面 (3.74s -> 4.68s)
+          const sheenP = CURVE.liftShift(seg(t, 3.74, 4.68));
+          if (sheenP > 0.001 && sheenP < 0.999) {
+            lc.save();
+            lc.clip(GROK_FULL_2D);
+            const sweepPos = lerp(-5, 29, sheenP);
+            const sg = lc.createLinearGradient(sweepPos - 5.2, sweepPos - 5.2, sweepPos + 5.2, sweepPos + 5.2);
+            sg.addColorStop(0, "rgba(255,255,255,0)");
+            sg.addColorStop(0.5, "rgba(255,255,255,0.46)");
+            sg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.88;
+            lc.fillStyle = sg;
+            lc.fillRect(0, 0, 24, 24);
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 奇点视界与彗刃冲刺 -> Act 2 破环合拢 -> Act 3 Grok）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：Grok 黑洞奇点破环标志 + 正下方官方定制矢量 Grok
+        if (t >= 2.18) {
+          const baseLogoSize = 256;
+          const unit = baseLogoSize / 24;
+
+          // 顺着引力震波与吸积弧合拢长尾笃定上抬 66px
+          const liftP = CURVE.liftShift(seg(t, 3.84, 4.82));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 66;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.56;
+          c.save();
+          c.translate(logoX, logoY);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中 100% 官方原版 4 字母定制矢量 "Grok" 逐字破线浮起 (4.10s -> 5.06s)
+          if (t >= 4.08) {
+            // grok-text.svg viewBox="0 0 63 24", 字母高 20 (y=2..22), 宽 58.6 -> 放大 3.55 倍: 字高 71px, 宽 208px
+            const textScale = 3.55;
+            const textOriginX = W * 0.5 - TEXT_CENTER_X * textScale;
+            // 图标底边在 y=23.54 -> logoEndY + 11.54*unit = logoEndY + 123px；留 46px 净间距
+            const textTopY = logoEndY + 11.54 * unit + 46 - 2 * textScale;
+
+            const liveLogoBottom = logoY + 11.54 * unit;
+            const clipTop = Math.max(textTopY - 6, liveLogoBottom + 12);
+            const clipBottom = textTopY + 24.5 * textScale;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 240, clipTop, 480, clipH);
+              c.clip();
+
+              for (let i = 0; i < GROK_LETTER_2D.length; i++) {
+                const delay = i * 0.042; // G - r - o - k 42ms 干脆节奏浮起
+                const cp = CURVE.wordReveal(seg(t, 4.10 + delay, 4.92 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = GROK_BLACK;
+                  c.fill(GROK_LETTER_2D[i], "evenodd");
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.08;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.60 && t <= 3.44) {
+          // 相对论彗刃冲刺 + 洞穿视界 + 双吸积弧合拢段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.60) / 1.84) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

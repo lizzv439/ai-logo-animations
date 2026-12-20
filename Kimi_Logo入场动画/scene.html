@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>Kimi Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        billiardOut: makeAECurve(0, 100),   // 蓝星入轨、月晕舒展、45°激光弹出
+        chargePeak:  makeAECurve(90, 0),    // 双黑锋聚能加速冲峰（铁律二：峰速引爆 Act 2！）
+        stemSlash:   makeAECurve(12, 100),  // K 竖柱干脆高速下劈
+        armSlash:    makeAECurve(14, 100),  // K 右上 45° 斜臂高速斩入
+        tailSweep:   makeAECurve(18, 100),  // K 标志性弧形下踢尾丝滑扫出
+        dotDock:     makeAECurve(14, 100),  // Kimi 蓝点沿 -45° 航道优雅归位
+        liftShift:   makeAECurve(58, 100),  // Logo 优雅上抬让位 & 陶瓷高光扫掠
+        wordReveal:  makeAECurve(15, 100),  // 官方定制矢量 KIMI 逐字破线浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和无损锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. Kimi (Moonshot AI) 100% 官方原版矢量图标 + 4 字母独立矢量字标 (KIMI)
+       *    官方品牌色：Kimi Blue #1783FF + 极夜墨黑 #0D0E12
+       * ========================================================================== */
+      const KIMI_K_SVG_D =
+        "M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z";
+
+      const KIMI_DOT_SVG_D =
+        "M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z";
+
+      const KIMI_K_2D = new Path2D(KIMI_K_SVG_D);
+      const KIMI_DOT_2D = new Path2D(KIMI_DOT_SVG_D);
+
+      // 光学视觉重心修正：K 占 [3.00..18.89, 3.59..20.00]，蓝点在 [19.92..23.77, 0..3.85]
+      const LOGO_CX = 12.25;
+      const LOGO_CY = 10.95;
+      const DOT_CX = 21.846;
+      const DOT_CY = 1.923;
+
+      // 官方 kimi-text.svg 严格 4 字母独立矢量 (viewBox="0 0 64 24", 精确中心 x=32.000)
+      const KIMI_LETTERS_D = [
+        // K
+        "M11.55 11.273l8.115-8.565A.42.42 0 0019.36 2h-3.776a.42.42 0 00-.298.124l-9.303 9.39c-.144.146-.357.016-.357-.218V2.42a.42.42 0 00-.42-.42H2.42a.42.42 0 00-.42.42v19.16c0 .232.188.42.42.42h2.786a.42.42 0 00.42-.42v-3.82c0-.085.03-.166.081-.219l2.87-2.931c.07-.07.166-.081.243-.029l7.678 5.816c1.123.778 2.552 1.288 3.861 1.5a.403.403 0 00.464-.404v-3.461c0-.206-.15-.38-.35-.423-.76-.164-1.604-.474-2.244-.918l-6.647-4.953c-.138-.095-.155-.34-.033-.465z",
+        // I
+        "M24.353 21.58c0 .232.188.42.42.42h2.69a.42.42 0 00.42-.42V2.42a.42.42 0 00-.42-.42h-2.69a.42.42 0 00-.42.42v19.16z",
+        // M
+        "M47.786 2a.42.42 0 00-.408.32L43.4 18.633c-.066.267-.38.267-.444 0L38.976 2.32A.417.417 0 0038.57 2H31.83a.418.418 0 00-.418.42v19.16c0 .232.188.42.42.42h2.988c.231 0 .419-.182.419-.414V5.471c0-.322.378-.389.454-.079l3.974 16.288a.42.42 0 00.407.32h6.208a.42.42 0 00.407-.32L50.66 5.394c.076-.31.455-.243.455.079V21.58c0 .231.187.419.419.419h2.987a.42.42 0 00.42-.42V2.42a.42.42 0 00-.42-.42h-6.735z",
+        // I
+        "M58.47 21.58c0 .232.188.42.42.42h2.691a.42.42 0 00.419-.42V2.42a.42.42 0 00-.419-.42H58.89a.42.42 0 00-.42.42v19.16z",
+      ];
+      const KIMI_LETTER_2D = KIMI_LETTERS_D.map((d) => new Path2D(d));
+      const TEXT_CENTER_X = 32.0;
+
+      const KIMI_BLUE = "#1783FF";
+      const KIMI_BLUE_LIGHT = "#76B8FF";
+      const KIMI_INK = "#0D0E12";
+      const MOON_SLATE = "#C8D5E8";
+
+      // 预计算 Stroke 3（弧形下踢尾）等弧长 LUT，确保扫出速度严格受 AE 曲线支配
+      const TAIL_LUT = (() => {
+        const raw = [];
+        const p0 = { x: 9.55, y: 12.60 };
+        const p1 = { x: 15.20, y: 17.25 };
+        const p2 = { x: 19.45, y: 18.40 };
+        const N = 80;
+        for (let i = 0; i <= N; i++) {
+          const u = i / N;
+          const inv = 1 - u;
+          raw.push({
+            x: inv * inv * p0.x + 2 * inv * u * p1.x + u * u * p2.x,
+            y: inv * inv * p0.y + 2 * inv * u * p1.y + u * u * p2.y,
+          });
+        }
+        return raw;
+      })();
+
+      // 预计算 Act 1A 蓝星月弧轨道 LUT：自左下 (-390, +210) 优雅弧掠至画布正中 (0, 0)
+      function evalOrbitPoint(u) {
+        const inv = 1 - u;
+        const p0x = -390, p0y = 210;
+        const p1x = -235, p1y = -175;
+        const p2x = 0,    p2y = 0;
+        return {
+          x: inv * inv * p0x + 2 * inv * u * p1x + u * u * p2x,
+          y: inv * inv * p0y + 2 * inv * u * p1y + u * u * p2y,
+        };
+      }
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：蓝星弧掠落轨 -> 月之双晕脉冲 -> 45° 引力弹射 + 双黑锋压聚冲峰
+       *    时间段：0.00s -> 2.36s（在 2.22s 峰速瞬间无缝引爆 Act 2 三笔成 K！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.98) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const baseLogoSize = 256;
+        const unit = baseLogoSize / 24; // 10.667px per SVG unit
+
+        // 蓝点正式归位前的右上 45° 轨道暂驻点（严格沿官方 -45° 射线向外延伸！）
+        const anchorX = (DOT_CX - LOGO_CX) * unit; // +102.36px
+        const anchorY = (DOT_CY - LOGO_CY) * unit; // -96.29px
+        const stageX = anchorX + 92;
+        const stageY = anchorY - 92;
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 1.38s): 蓝星彗星沿新月弧轨掠入画布中心 + 双重月晕 ---
+        if (t >= 0.08 && t <= 1.48) {
+          const orbitP = CURVE.billiardOut(seg(t, 0.08, 0.94));
+          const tailFade = 1 - CURVE.softSettle(seg(t, 0.72, 1.34));
+
+          // 1) 新月流光轨道平滑渐变丝带（单封闭变宽多边形填充，彻底杜绝圆帽叠加珠点！）
+          if (orbitP > 0.02 && tailFade > 0.005) {
+            const tailStart = Math.max(0, orbitP - 0.62);
+            const steps = 48;
+            const leftPts = [];
+            const rightPts = [];
+            const eps = 0.002;
+            for (let i = 0; i <= steps; i++) {
+              const f = i / steps;
+              const u = lerp(tailStart, orbitP, f);
+              const pt = evalOrbitPoint(u);
+              const ptA = evalOrbitPoint(Math.max(0, u - eps));
+              const ptB = evalOrbitPoint(Math.min(1, u + eps));
+              const tx = ptB.x - ptA.x;
+              const ty = ptB.y - ptA.y;
+              const len = Math.hypot(tx, ty) || 1;
+              const nx = -ty / len;
+              const ny = tx / len;
+              const halfW = lerp(0.3, 5.2, Math.pow(f, 1.35));
+              leftPts.push({ x: pt.x + nx * halfW, y: pt.y + ny * halfW });
+              rightPts.push({ x: pt.x - nx * halfW, y: pt.y - ny * halfW });
+            }
+            const pStart = evalOrbitPoint(tailStart);
+            const pEnd = evalOrbitPoint(orbitP);
+            c.save();
+            c.globalAlpha = 0.68 * tailFade;
+            const rg = c.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+            rg.addColorStop(0, "rgba(23, 131, 255, 0)");
+            rg.addColorStop(0.55, "rgba(23, 131, 255, 0.35)");
+            rg.addColorStop(1, "rgba(23, 131, 255, 0.92)");
+            c.fillStyle = rg;
+            c.beginPath();
+            c.moveTo(leftPts[0].x, leftPts[0].y);
+            for (let i = 1; i <= steps; i++) c.lineTo(leftPts[i].x, leftPts[i].y);
+            for (let i = steps; i >= 0; i--) c.lineTo(rightPts[i].x, rightPts[i].y);
+            c.closePath();
+            c.fill();
+            c.restore();
+          }
+
+          // 2) 月之暗面内层冰蓝脉冲环 (0.58s -> 1.48s)
+          const halo1 = CURVE.billiardOut(seg(t, 0.58, 1.48));
+          if (halo1 > 0.005 && halo1 < 0.995) {
+            const alpha1 = Math.sin(Math.pow(halo1, 0.55) * Math.PI) * 0.58;
+            c.save();
+            c.globalAlpha = alpha1;
+            c.strokeStyle = KIMI_BLUE;
+            c.lineWidth = lerp(3.2, 0.9, halo1);
+            c.beginPath();
+            c.arc(0, 0, lerp(16, 152, halo1), 0, Math.PI * 2);
+            c.stroke();
+            c.restore();
+          }
+        }
+
+        // 外层月相轨道子午环：持续贯穿序幕至 Act 2 破空瞬间 (0.64s -> 2.38s)，保持天体架构感！
+        if (t >= 0.64 && t <= 2.40) {
+          const haloExpand = CURVE.billiardOut(seg(t, 0.64, 1.54));
+          const haloFade = 1 - CURVE.softSettle(seg(t, 2.02, 2.38));
+          if (haloExpand > 0.005 && haloFade > 0.005) {
+            const r = lerp(34, 196, haloExpand);
+            const rotArc = lerp(-1.15, 0.55, seg(t, 0.64, 2.38));
+            c.save();
+            c.globalAlpha = clamp01(haloExpand * 1.6) * haloFade * 0.72;
+            c.strokeStyle = MOON_SLATE;
+            c.lineWidth = 1.5;
+            c.beginPath();
+            c.arc(0, 0, r, 0, Math.PI * 2);
+            c.stroke();
+
+            // 月相极简亮蓝弧段（致敬 Moonshot 月相轨迹）
+            c.strokeStyle = KIMI_BLUE;
+            c.globalAlpha = clamp01(haloExpand * 1.6) * haloFade * 0.65;
+            c.lineWidth = 2.6;
+            c.lineCap = "round";
+            c.beginPath();
+            c.arc(0, 0, r, rotArc - 0.72, rotArc + 0.36);
+            c.stroke();
+            c.restore();
+          }
+        }
+
+        // --- 蓝星主体：0.08s 沿月弧入中心 -> 1.06s 沿 -45° 射向右上轨道暂驻点 (2.94s 精确零缝交接给 Act 2) ---
+        if (t >= 0.08 && t < 2.94) {
+          const orbitP = CURVE.billiardOut(seg(t, 0.08, 0.94));
+          const launchP = CURVE.billiardOut(seg(t, 1.06, 1.88));
+
+          const ptOrbit = evalOrbitPoint(orbitP);
+          const bx = lerp(ptOrbit.x, stageX, launchP);
+          const by = lerp(ptOrbit.y, stageY, launchP);
+          const br = lerp(11.5, 16.5, clamp01(orbitP * 1.4)) * lerp(1.0, 0.92, launchP);
+
+          if (true) {
+            // 弹射过程中的 -45° 锐利星芒引航激光线 + 竖柱建筑参考细轨 (1.08s -> 2.40s)
+            const rayDraw = CURVE.billiardOut(seg(t, 1.08, 1.64));
+            const rayFade = 1 - CURVE.billiardOut(seg(t, 2.18, 2.42));
+            if (rayDraw > 0.005 && rayFade > 0.005) {
+              // 1) 严格对齐 K 上斜臂中轴线 x + y = 20.05!
+              const xTop = (17.2 - LOGO_CX) * unit + 115;
+              const yTop = (2.85 - LOGO_CY) * unit - 115;
+              const xBot = (4.85 - LOGO_CX) * unit - 36;
+              const yBot = (15.20 - LOGO_CY) * unit + 36;
+              const rx0 = lerp(0, xTop, rayDraw);
+              const ry0 = lerp(0, yTop, rayDraw);
+              const rx1 = lerp(0, xBot, rayDraw);
+              const ry1 = lerp(0, yBot, rayDraw);
+
+              c.save();
+              c.globalAlpha = 0.56 * rayFade;
+              const rg = c.createLinearGradient(rx0, ry0, rx1, ry1);
+              rg.addColorStop(0, "rgba(23, 131, 255, 0)");
+              rg.addColorStop(0.45, "rgba(23, 131, 255, 0.95)");
+              rg.addColorStop(1, "rgba(23, 131, 255, 0)");
+              c.strokeStyle = rg;
+              c.lineWidth = lerp(3.4, 2.0, rayDraw);
+              c.lineCap = "round";
+              c.beginPath();
+              c.moveTo(rx0, ry0);
+              c.lineTo(rx1, ry1);
+              c.stroke();
+
+              // 2) 严格对齐 K 左侧竖柱中心线 x = 4.531 的极简建筑参考细线 + 交点微型准星
+              const stemX = (4.531 - LOGO_CX) * unit;
+              const vHalf = 178 * rayDraw;
+              const vg = c.createLinearGradient(stemX, -vHalf, stemX, vHalf);
+              vg.addColorStop(0, "rgba(200, 213, 232, 0)");
+              vg.addColorStop(0.25, "rgba(180, 198, 224, 0.85)");
+              vg.addColorStop(0.75, "rgba(180, 198, 224, 0.85)");
+              vg.addColorStop(1, "rgba(200, 213, 232, 0)");
+              c.globalAlpha = 0.85 * rayFade;
+              c.strokeStyle = vg;
+              c.lineWidth = 1.6;
+              c.beginPath();
+              c.moveTo(stemX, -vHalf);
+              c.lineTo(stemX, vHalf);
+              c.stroke();
+
+              // 两轴交点（正是 K 竖柱与斜臂的几何中枢！）微型蓝点准星
+              const jx = stemX;
+              const jy = (15.52 - LOGO_CY) * unit;
+              c.globalAlpha = 0.65 * rayDraw * rayFade;
+              c.strokeStyle = KIMI_BLUE;
+              c.lineWidth = 1.5;
+              c.beginPath();
+              c.arc(jx, jy, 6.5, 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+
+            // 绘制标志性 Kimi 蓝星核（带极浅冰蓝柔晕，1.45s -> 2.15s 无损融合为 100% 官方 KIMI_DOT_2D！）
+            c.save();
+            const appearA = clamp01(seg(t, 0.08, 0.20));
+            const morphToDrop = CURVE.softSettle(seg(t, 1.45, 2.15));
+            const rDrop = 1.923 * unit;
+            const curR = lerp(br, rDrop, morphToDrop);
+
+            // 淡淡冰蓝光晕（在交接前柔和收束，避免交接瞬间跳变）
+            const glowFade = 1 - CURVE.softSettle(seg(t, 2.25, 2.86));
+            if (glowFade > 0.01) {
+              c.globalAlpha = appearA * glowFade;
+              const glow = c.createRadialGradient(bx, by, curR * 0.2, bx, by, curR * 2.4);
+              glow.addColorStop(0, "rgba(23, 131, 255, 0.24)");
+              glow.addColorStop(1, "rgba(23, 131, 255, 0)");
+              c.fillStyle = glow;
+              c.beginPath();
+              c.arc(bx, by, curR * 2.4, 0, Math.PI * 2);
+              c.fill();
+            }
+
+            if (morphToDrop < 0.995) {
+              c.globalAlpha = appearA * (1 - morphToDrop);
+              c.fillStyle = KIMI_BLUE;
+              c.beginPath();
+              c.arc(bx, by, curR, 0, Math.PI * 2);
+              c.fill();
+            }
+            if (morphToDrop > 0.005) {
+              c.save();
+              c.globalAlpha = appearA * morphToDrop;
+              c.translate(bx, by);
+              c.scale(unit, unit);
+              c.translate(-DOT_CX, -DOT_CY);
+              c.fillStyle = KIMI_BLUE;
+              c.fill(KIMI_DOT_2D);
+              c.restore();
+            }
+            c.restore();
+          }
+        }
+
+        // --- Beat 1B (1.36s -> 2.34s): 双极夜墨锋沿竖轴 & -45° 轴聚能冲峰 (AE 90/0)！ ---
+        if (t >= 1.34 && t <= 2.38) {
+          const appear = CURVE.billiardOut(seg(t, 1.34, 1.68));
+          const charge = CURVE.chargePeak(seg(t, 1.56, 2.24));
+          const fadeOut = 1 - CURVE.billiardOut(seg(t, 2.20, 2.36));
+
+          if (appear > 0.005 && fadeOut > 0.005) {
+            c.save();
+            c.lineCap = "round";
+
+            // 1) 左侧竖柱蓄势锋刃：沿竖轴从上方聚能俯冲直插 K 竖柱入口 (4.53, 3.59)，末宽无缝衔接 32px!
+            const stemX = (4.531 - LOGO_CX) * unit;
+            const stemEntryY = (3.59 - LOGO_CY) * unit;
+            const sHeadY = lerp(stemEntryY - 148, stemEntryY + 12, charge);
+            const sTailY = sHeadY - lerp(62, 152, charge) * appear;
+
+            c.globalAlpha = appear * fadeOut;
+            const gStem = c.createLinearGradient(stemX, sTailY, stemX, sHeadY);
+            gStem.addColorStop(0, "rgba(13, 14, 18, 0)");
+            gStem.addColorStop(0.48, "rgba(13, 14, 18, 0.88)");
+            gStem.addColorStop(1, KIMI_INK);
+            c.strokeStyle = gStem;
+            c.lineWidth = lerp(8.0, 32.0, charge);
+            c.beginPath();
+            c.moveTo(stemX, sTailY);
+            c.lineTo(stemX, sHeadY);
+            c.stroke();
+
+            // 2) 右上 -45° 锋刃蓄势冲峰：沿 x+y=20.05 轴线向 K 右上斜臂入口极速逼近！
+            const armEntryX = (16.4 - LOGO_CX) * unit;
+            const armEntryY = (3.65 - LOGO_CY) * unit;
+            const diagDist = lerp(146, -6, charge);
+            const aHeadX = armEntryX + diagDist * 0.7071;
+            const aHeadY = armEntryY - diagDist * 0.7071;
+            const aLen = lerp(56, 146, charge) * appear;
+            const aTailX = aHeadX + aLen * 0.7071;
+            const aTailY = aHeadY - aLen * 0.7071;
+
+            const gArm = c.createLinearGradient(aTailX, aTailY, aHeadX, aHeadY);
+            gArm.addColorStop(0, "rgba(23, 131, 255, 0)");
+            gArm.addColorStop(0.45, "rgba(13, 14, 18, 0.86)");
+            gArm.addColorStop(1, KIMI_INK);
+            c.strokeStyle = gArm;
+            c.lineWidth = lerp(7.0, 30.0, charge);
+            c.beginPath();
+            c.moveTo(aTailX, aTailY);
+            c.lineTo(aHeadX, aHeadY);
+            c.stroke();
+
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：三笔架构成 K（竖柱 -> 45° 斜臂 -> 弧形下尾）+ 蓝滴回落定格 + 45° 扫光
+       *    100% 在官方 KIMI_K_2D 硬裁剪模具内部灌注，转角、弧度、收口零误差！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.44) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.42, 3.66));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 蓝点落位瞬间以蓝点圆心荡出一圈极清澈冰蓝微光月环 (3.38s -> 4.06s)
+        const dotPulse = seg(t, 3.38, 4.06);
+        if (dotPulse > 0 && dotPulse < 1) {
+          const p = CURVE.billiardOut(dotPulse);
+          const alpha = (1 - p) * (1 - p) * 0.78;
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = alpha;
+          lc.strokeStyle = KIMI_BLUE;
+          lc.lineWidth = lerp(0.42, 0.07, p);
+          lc.beginPath();
+          lc.arc(DOT_CX, DOT_CY, lerp(1.92, 6.6, p), 0, Math.PI * 2);
+          lc.stroke();
+          lc.restore();
+        }
+
+        // (B) 启用 100% 官方原版 Kimi 黑 K 硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-LOGO_CX, -LOGO_CY);
+        lc.clip(KIMI_K_2D);
+
+        if (fullLockMix < 0.999) {
+          // Stroke 1: 左侧建筑竖柱自上而下高速直劈 (2.22s -> 2.76s)
+          const pStem = CURVE.stemSlash(seg(t, 2.22, 2.76));
+          if (pStem > 0.002) {
+            const yEnd = lerp(3.2, 20.4, pStem);
+            lc.strokeStyle = KIMI_INK;
+            lc.lineWidth = 3.16;
+            lc.lineCap = "butt";
+            lc.beginPath();
+            lc.moveTo(4.531, 3.1);
+            lc.lineTo(4.531, yEnd);
+            lc.stroke();
+
+            // 笔锋瞬时蓝白微芒
+            if (pStem < 0.94) {
+              lc.save();
+              lc.globalAlpha = (1 - pStem) * 0.65;
+              lc.strokeStyle = KIMI_BLUE;
+              lc.lineWidth = 3.16;
+              lc.beginPath();
+              lc.moveTo(4.531, Math.max(3.1, yEnd - 1.1));
+              lc.lineTo(4.531, yEnd);
+              lc.stroke();
+              lc.restore();
+            }
+          }
+
+          // Stroke 2: 右上 -45° 斜臂无缝叠承高速斩入竖柱节点 (2.44s -> 3.04s)
+          const pArm = CURVE.armSlash(seg(t, 2.44, 3.04));
+          if (pArm > 0.002) {
+            const sx = 18.15, sy = 1.90;
+            const ex = lerp(sx, 4.85, pArm);
+            const ey = lerp(sy, 15.20, pArm);
+            lc.strokeStyle = KIMI_INK;
+            lc.lineWidth = 3.60;
+            lc.lineCap = "butt";
+            lc.beginPath();
+            lc.moveTo(sx, sy);
+            lc.lineTo(ex, ey);
+            lc.stroke();
+
+            if (pArm < 0.92) {
+              const hx = lerp(sx, 4.85, Math.max(0, pArm - 0.07));
+              const hy = lerp(sy, 15.20, Math.max(0, pArm - 0.07));
+              lc.save();
+              lc.globalAlpha = (1 - pArm) * 0.70;
+              lc.strokeStyle = KIMI_BLUE;
+              lc.lineWidth = 3.60;
+              lc.beginPath();
+              lc.moveTo(hx, hy);
+              lc.lineTo(ex, ey);
+              lc.stroke();
+              lc.restore();
+            }
+          }
+
+          // Stroke 3: 撞击竖柱节点瞬间动量反弹，扫出 Kimi 招牌弧形下踢尾 (2.74s -> 3.48s)
+          const pTail = CURVE.tailSweep(seg(t, 2.74, 3.48));
+          if (pTail > 0.002) {
+            const maxIdx = Math.min(TAIL_LUT.length - 1, Math.floor(pTail * (TAIL_LUT.length - 1)));
+            if (maxIdx >= 1) {
+              lc.strokeStyle = KIMI_INK;
+              lc.lineWidth = 4.25;
+              lc.lineCap = "round";
+              lc.lineJoin = "round";
+              lc.beginPath();
+              lc.moveTo(TAIL_LUT[0].x, TAIL_LUT[0].y);
+              for (let i = 1; i <= maxIdx; i++) {
+                lc.lineTo(TAIL_LUT[i].x, TAIL_LUT[i].y);
+              }
+              lc.stroke();
+            }
+          }
+        }
+
+        // 100% 官方原版无损极夜黑 K 锁合填充
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          lc.fillStyle = KIMI_INK;
+          lc.fill(KIMI_K_2D);
+          lc.restore();
+        }
+
+        // 45° 冰白陶瓷玻璃高光斜掠 (3.76s -> 4.68s)
+        const sheenP = CURVE.liftShift(seg(t, 3.76, 4.68));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-4, 28, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 5.2, sweepPos - 5.2, sweepPos + 5.2, sweepPos + 5.2);
+          sg.addColorStop(0, "rgba(255,255,255,0)");
+          sg.addColorStop(0.5, "rgba(255,255,255,0.42)");
+          sg.addColorStop(1, "rgba(255,255,255,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.85;
+          lc.fillStyle = sg;
+          lc.fillRect(0, 0, 24, 24);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 KIMI_K_2D 硬裁剪模具
+
+        // (C) 官方标志性 Kimi 蓝滴沿 -45° 轨道从右上暂驻点精准回落锁位 (2.94s -> 3.66s)!
+        if (t >= 2.94) {
+          const dockP = CURVE.dotDock(seg(t, 2.94, 3.66));
+          // 与 Act 1 右上暂驻点 (+92px, -92px) 在 SVG 坐标系中精确无缝衔接：92 / 10.667 = 8.625 单位!
+          const offsetSVG = lerp(8.625, 0, dockP);
+
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX + offsetSVG, -LOGO_CY - offsetSVG);
+
+          // 极速降落段伴随细腻冰蓝光尾
+          if (dockP > 0.02 && dockP < 0.88) {
+            const tailAmt = (1 - dockP) * 3.8;
+            const tg = lc.createLinearGradient(DOT_CX, DOT_CY, DOT_CX + tailAmt, DOT_CY - tailAmt);
+            tg.addColorStop(0, "rgba(23, 131, 255, 0.42)");
+            tg.addColorStop(1, "rgba(23, 131, 255, 0)");
+            lc.strokeStyle = tg;
+            lc.lineWidth = 2.6 * (1 - dockP * 0.4);
+            lc.lineCap = "round";
+            lc.beginPath();
+            lc.moveTo(DOT_CX, DOT_CY);
+            lc.lineTo(DOT_CX + tailAmt, DOT_CY - tailAmt);
+            lc.stroke();
+          }
+
+          // 官方 100% 精确水滴蓝点
+          lc.fillStyle = KIMI_BLUE;
+          lc.fill(KIMI_DOT_2D);
+
+          // 45° 高光掠过蓝点表面
+          if (sheenP > 0.001 && sheenP < 0.999) {
+            lc.save();
+            lc.clip(KIMI_DOT_2D);
+            const sweepPos = lerp(-4, 28, sheenP);
+            const sg = lc.createLinearGradient(sweepPos - 5.2, sweepPos - 5.2, sweepPos + 5.2, sweepPos + 5.2);
+            sg.addColorStop(0, "rgba(255,255,255,0)");
+            sg.addColorStop(0.5, "rgba(255,255,255,0.68)");
+            sg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.9;
+            lc.fillStyle = sg;
+            lc.fillRect(19, -1, 6, 6);
+            lc.restore();
+          }
+
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 月之蓝星与双锋蓄势 -> Act 2 三笔成 K -> Act 3 KIMI）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（蓝星月弧落轨 -> 双月晕 -> -45° 弹射 + 双黑锋冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：Kimi 官方图标与下方官方定制矢量 KIMI
+        if (t >= 2.18) {
+          const baseLogoSize = 256;
+          const unit = baseLogoSize / 24;
+
+          // 顺着蓝点落位长尾自然优雅上抬 68px，无缝抵达黄金视觉上锚点
+          const liftP = CURVE.liftShift(seg(t, 3.84, 4.82));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 68;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.44;
+          c.save();
+          c.translate(logoX, logoY);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中 100% 官方原版 4 字母定制矢量 "KIMI" 逐字破线浮起 (4.10s -> 5.06s)
+          if (t >= 4.08) {
+            // viewBox 高度 20 (y=2..22), 宽 60 (x=2..62) -> 放大 3.55 倍: 字高 71px, 宽 213px
+            const textScale = 3.55;
+            const textOriginX = W * 0.5 - TEXT_CENTER_X * textScale;
+            // K 底边位于 logoEndY + (20 - 10.95)*unit = logoEndY + 96.5px；留 54px 优雅净间距 -> 文字顶边 +150.5px
+            const textTopY = logoEndY + (20.0 - LOGO_CY) * unit + 54 - 2 * textScale;
+
+            const liveLogoBottom = logoY + (20.0 - LOGO_CY) * unit;
+            const clipTop = Math.max(textTopY - 6, liveLogoBottom + 14);
+            const clipBottom = textTopY + 24.5 * textScale;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 240, clipTop, 480, clipH);
+              c.clip();
+
+              for (let i = 0; i < KIMI_LETTER_2D.length; i++) {
+                const delay = i * 0.042; // 4 个字母 42ms 干脆节奏接力升起
+                const cp = CURVE.wordReveal(seg(t, 4.10 + delay, 4.92 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(36, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = KIMI_INK;
+                  c.fill(KIMI_LETTER_2D[i]);
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.08;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.72 && t <= 3.56) {
+          // 双黑锋聚能冲峰 + 三笔成 K + 蓝滴回落段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.72) / 1.84) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

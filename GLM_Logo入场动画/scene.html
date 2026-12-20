@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>GLM Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        laserOut:    makeAECurve(0, 100),   // 53.62° 激光标尺瞬间切出 & 负空间电蓝脉冲
+        chargePeak:  makeAECurve(88, 0),    // 三平行光栅压聚冲峰（铁律二：峰速引爆 Act 2！）
+        spineSlash:  makeAECurve(12, 100),  // 中央主脊沿 53.62° 轨道高速切落
+        wingSnap:    makeAECurve(16, 100),  // 上下双水平翼对称高速锁合
+        liftShift:   makeAECurve(58, 100),  // Logo 优雅上抬让位 & 钛金斜掠高光
+        wordReveal:  makeAECurve(15, 100),  // 建筑几何大字 GLM 平行斜切浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和无损锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. GLM / Z.ai (智谱) 100% 官方原版三刃建筑斜切 Z 矢量 (viewBox="0 0 24 24")
+       *    所有三片刃体共享精确的 53.62° 建筑斜率单位向量 (-0.59318, +0.80507)
+       * ========================================================================== */
+      const Z_SPINE_D = "M24 2L9.264 22H0L14.736 2H24z";
+      const Z_TOP_D   = "M12.105 2L9.927 4.953H.653L2.83 2h9.276z";
+      const Z_BOT_D   = "M23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244z";
+
+      const SPINE_2D = new Path2D(Z_SPINE_D);
+      const TOP_2D   = new Path2D(Z_TOP_D);
+      const BOT_2D   = new Path2D(Z_BOT_D);
+      const FULL_Z_2D = new Path2D(`${Z_SPINE_D} ${Z_TOP_D} ${Z_BOT_D}`);
+
+      const LOGO_CX = 12.0;
+      const LOGO_CY = 12.0;
+
+      // 精确 53.62° 建筑斜切单位向量（右上 -> 左下）及法向量
+      const UX = -0.59318;
+      const UY =  0.80507;
+      const NX =  0.80507;
+      const NY =  0.59318;
+
+      const GLM_OBSIDIAN = "#111216";
+      const ZHIPU_BLUE   = "#3859FF";
+      const ZHIPU_CYAN   = "#6685FF";
+      const DRAFT_LINE   = "#CFD9F5";
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：53.62° 建筑电蓝激光基准线 -> 精密制图坐标刻度 -> 三平行光栅压聚冲峰
+       *    时间段：0.00s -> 2.38s（在 2.22s 峰速瞬间无缝引爆 Act 2 三刃切入！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.52) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const baseLogoSize = 248;
+        const unit = baseLogoSize / 24; // 10.333px per SVG unit
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 2.48s): 53.62° 电蓝主激光基准线 + 精密建筑制图坐标（持续托住序幕直至三刃切破！） ---
+        if (t >= 0.08 && t <= 2.50) {
+          const laserP = CURVE.laserOut(seg(t, 0.08, 0.72));
+          const guideFade = 1 - CURVE.softSettle(seg(t, 2.08, 2.48));
+
+          if (laserP > 0.005 && guideFade > 0.005) {
+            const halfLen = 295 * laserP;
+            // 从右上 (0 - UX*L, 0 - UY*L) 切向左下 (0 + UX*L, 0 + UY*L)
+            const x0 = -UX * halfLen;
+            const y0 = -UY * halfLen;
+            const x1 =  UX * halfLen;
+            const y1 =  UY * halfLen;
+
+            // 1) 主 53.62° 电蓝光学激光线
+            c.save();
+            c.globalAlpha = 0.88 * guideFade;
+            const lg = c.createLinearGradient(x0, y0, x1, y1);
+            lg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            lg.addColorStop(0.22, ZHIPU_BLUE);
+            lg.addColorStop(0.78, ZHIPU_BLUE);
+            lg.addColorStop(1, "rgba(56, 89, 255, 0)");
+            c.strokeStyle = lg;
+            c.lineWidth = lerp(4.0, 2.0, laserP);
+            c.lineCap = "round";
+            c.beginPath();
+            c.moveTo(x0, y0);
+            c.lineTo(x1, y1);
+            c.stroke();
+            c.restore();
+
+            // 2) 精确对应官方 Z 主脊宽度 (半宽 3.729 * unit = 38.53px) 的两条平行建筑制图细轨！
+            const railP = CURVE.laserOut(seg(t, 0.34, 1.04));
+            if (railP > 0.005) {
+              const railHalfW = 3.729 * unit * railP;
+              const rLen = 215 * railP;
+              c.save();
+              c.globalAlpha = 0.85 * guideFade;
+              c.strokeStyle = DRAFT_LINE;
+              c.lineWidth = 1.6;
+              for (const sgn of [-1, 1]) {
+                const ox = NX * railHalfW * sgn;
+                const oy = NY * railHalfW * sgn;
+                c.beginPath();
+                c.moveTo(ox - UX * rLen, oy - UY * rLen);
+                c.lineTo(ox + UX * rLen, oy + UY * rLen);
+                c.stroke();
+              }
+
+              // 上下两条水平建筑边界准线 y = ±10 * unit (精确对齐 Z 顶边 y=2 与底边 y=22!)
+              const yEdge = 10.0 * unit;
+              const hSpan = 155 * railP;
+              c.strokeStyle = "rgba(207, 217, 245, 0.78)";
+              c.lineWidth = 1.4;
+              for (const sy of [-yEdge, yEdge]) {
+                c.beginPath();
+                c.moveTo(-hSpan, sy);
+                c.lineTo(hSpan, sy);
+                c.stroke();
+              }
+
+              // 4 个建筑精密十字微刻度点，落于 Z 四个外角附近
+              const tickA = clamp01(railP * 1.4) * guideFade * 0.72;
+              c.strokeStyle = ZHIPU_BLUE;
+              c.globalAlpha = tickA;
+              c.lineWidth = 1.6;
+              const corners = [
+                { x:  12 * unit, y: -10 * unit },
+                { x: -12 * unit, y:  10 * unit },
+                { x: -11.35 * unit, y: -10 * unit },
+                { x:  11.25 * unit, y:  10 * unit },
+              ];
+              for (const pt of corners) {
+                const tk = 5.5;
+                c.beginPath();
+                c.moveTo(pt.x - tk, pt.y);
+                c.lineTo(pt.x + tk, pt.y);
+                c.moveTo(pt.x, pt.y - tk);
+                c.lineTo(pt.x, pt.y + tk);
+                c.stroke();
+              }
+              c.restore();
+            }
+          }
+        }
+
+        // --- Beat 1B (0.94s -> 2.36s): 三道 53.62° 平行能量棱刃沿真实进攻通道蓄势 -> 峰速冲向入口 (AE 88/0)! ---
+        if (t >= 0.92 && t <= 2.38) {
+          const openP = CURVE.laserOut(seg(t, 0.94, 1.50));
+          const chargeP = CURVE.chargePeak(seg(t, 1.54, 2.24));
+          const handoffFade = 1 - CURVE.laserOut(seg(t, 2.20, 2.36));
+
+          if (openP > 0.005 && handoffFade > 0.005) {
+            c.save();
+
+            // 1) 中央主脊蓄势棱刃：沿 53.62° 轴线在右上入口外蓄力俯冲至顶边入口 y = -10*unit，末宽精确衔接官方主脊 76px!
+            const spineDist = lerp(228, 124, chargeP) + lerp(32, 0, openP);
+            const sx = -UX * spineDist;
+            const sy = -UY * spineDist;
+            const sLen = lerp(52, 168, chargeP) * openP;
+            const sW = lerp(16, 76, chargeP) * openP;
+
+            c.save();
+            c.globalAlpha = openP * handoffFade;
+            const sg = c.createLinearGradient(sx - UX * sLen, sy - UY * sLen, sx + UX * 24, sy + UY * 24);
+            sg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            sg.addColorStop(0.48, "rgba(17, 18, 22, 0.88)");
+            sg.addColorStop(1, GLM_OBSIDIAN);
+            c.strokeStyle = sg;
+            c.lineWidth = sW;
+            c.lineCap = "butt";
+            c.beginPath();
+            c.moveTo(sx - UX * sLen, sy - UY * sLen);
+            c.lineTo(sx + UX * 24, sy + UY * 24);
+            c.stroke();
+
+            // 主脊前锋电蓝高亮锋边
+            c.strokeStyle = ZHIPU_BLUE;
+            c.lineWidth = 3.6;
+            c.beginPath();
+            c.moveTo(sx + UX * 24 - NX * sW * 0.49, sy + UY * 24 - NY * sW * 0.49);
+            c.lineTo(sx + UX * 24 + NX * sW * 0.49, sy + UY * 24 + NY * sW * 0.49);
+            c.stroke();
+            c.restore();
+
+            // 2) 上左 & 下右两条对称水平侧翼光刃在两侧走廊同步向内压聚（末高无缝匹配 30.5px！）
+            const wingShift = lerp(246, 138, chargeP) + lerp(30, 0, openP);
+            const wingLen = lerp(46, 118, chargeP) * openP;
+            const wingH = lerp(10, 30.5, chargeP) * openP;
+            const topY = (3.48 - LOGO_CY) * unit;
+            const botY = (20.52 - LOGO_CY) * unit;
+
+            // 平行四边形斜切偏移量：dx = height * (UX / UY) = -0.7368 * h
+            const skew = -0.7368 * (wingH * 0.5);
+
+            // 左上翼蓄势刃
+            c.save();
+            c.globalAlpha = 0.85 * openP * handoffFade;
+            const tg = c.createLinearGradient(-wingShift - wingLen, topY, -wingShift, topY);
+            tg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            tg.addColorStop(0.6, "rgba(56, 89, 255, 0.72)");
+            tg.addColorStop(1, GLM_OBSIDIAN);
+            c.fillStyle = tg;
+            c.beginPath();
+            c.moveTo(-wingShift - wingLen - skew, topY - wingH * 0.5);
+            c.lineTo(-wingShift - skew,           topY - wingH * 0.5);
+            c.lineTo(-wingShift + skew,           topY + wingH * 0.5);
+            c.lineTo(-wingShift - wingLen + skew, topY + wingH * 0.5);
+            c.closePath();
+            c.fill();
+
+            // 右下翼对称蓄势刃
+            const bg = c.createLinearGradient(wingShift + wingLen, botY, wingShift, botY);
+            bg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            bg.addColorStop(0.6, "rgba(56, 89, 255, 0.72)");
+            bg.addColorStop(1, GLM_OBSIDIAN);
+            c.fillStyle = bg;
+            c.beginPath();
+            c.moveTo(wingShift - skew,            botY - wingH * 0.5);
+            c.lineTo(wingShift + wingLen - skew,  botY - wingH * 0.5);
+            c.lineTo(wingShift + wingLen + skew,  botY + wingH * 0.5);
+            c.lineTo(wingShift + skew,            botY + wingH * 0.5);
+            c.closePath();
+            c.fill();
+            c.restore();
+
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：中央斜脊沿 53.62° 轨道无缝挤出 + 上下双翼对称锁合 + 双负空间电蓝闪脉 + 钛金扫光
+       *    100% 原始官方 zai.svg 三独立刃体几何，零畸变、零锯齿、绝对建筑对称！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.38) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.44, 3.68));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 1) 中央 53.62° 主脊：严格沿自身斜轨在 y ∈ [2, 22] 建筑水平面之间瞬间切落挤出！(2.22s -> 3.12s)
+        const pSpine = CURVE.spineSlash(seg(t, 2.22, 3.12));
+        if (pSpine > 0.002 && fullLockMix < 0.999) {
+          const slideDist = lerp(25.2, 0, pSpine);
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          // 上下建筑水平切割面 clip (y=2..22)，让主脊顶部永远严丝合缝贴平 y=2，下锋切向 y=22！
+          lc.beginPath();
+          lc.rect(-12, 2.0, 48, 20.0);
+          lc.clip();
+
+          lc.translate(-UX * slideDist, -UY * slideDist);
+          lc.fillStyle = GLM_OBSIDIAN;
+          lc.fill(SPINE_2D);
+
+          // 高速下切期下缘附带一道极细电蓝切口高光
+          if (pSpine < 0.90) {
+            lc.globalAlpha = (1 - pSpine) * 0.85;
+            lc.strokeStyle = ZHIPU_BLUE;
+            lc.lineWidth = 0.42;
+            lc.beginPath();
+            lc.moveTo(0.2, 21.82);
+            lc.lineTo(9.1, 21.82);
+            lc.stroke();
+          }
+          lc.restore();
+        }
+
+        // (A) 2) 上左水平翼 & 下右水平翼：紧接序幕双侧刃动量，对称高速飞入精准锁位！(2.40s -> 3.42s)
+        const pWing = CURVE.wingSnap(seg(t, 2.40, 3.42));
+        if (pWing > 0.002 && fullLockMix < 0.999) {
+          const wingOffset = lerp(13.5, 0, pWing);
+          const wingAlpha = clamp01(pWing * 3.4);
+
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+
+          // 上左翼：从左侧飞入，伴随电蓝极细尾迹
+          lc.save();
+          lc.globalAlpha = wingAlpha;
+          lc.translate(-wingOffset, 0);
+          if (pWing < 0.85) {
+            const tailL = (1 - pWing) * 5.2;
+            const tg = lc.createLinearGradient(0.65 - tailL, 3.48, 2.4, 3.48);
+            tg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            tg.addColorStop(1, "rgba(56, 89, 255, 0.36)");
+            lc.fillStyle = tg;
+            lc.beginPath();
+            lc.moveTo(2.83 - tailL, 2.0);
+            lc.lineTo(2.83, 2.0);
+            lc.lineTo(0.653, 4.953);
+            lc.lineTo(0.653 - tailL, 4.953);
+            lc.closePath();
+            lc.fill();
+          }
+          lc.fillStyle = GLM_OBSIDIAN;
+          lc.fill(TOP_2D);
+          lc.restore();
+
+          // 下右翼：从右侧镜像飞入，严格 180° 建筑对称
+          lc.save();
+          lc.globalAlpha = wingAlpha;
+          lc.translate(wingOffset, 0);
+          if (pWing < 0.85) {
+            const tailR = (1 - pWing) * 5.2;
+            const bg = lc.createLinearGradient(23.25 + tailR, 20.52, 21.5, 20.52);
+            bg.addColorStop(0, "rgba(56, 89, 255, 0)");
+            bg.addColorStop(1, "rgba(56, 89, 255, 0.36)");
+            lc.fillStyle = bg;
+            lc.beginPath();
+            lc.moveTo(23.254, 19.048);
+            lc.lineTo(23.254 + tailR, 19.048);
+            lc.lineTo(21.078 + tailR, 22.0);
+            lc.lineTo(21.078, 22.0);
+            lc.closePath();
+            lc.fill();
+          }
+          lc.fillStyle = GLM_OBSIDIAN;
+          lc.fill(BOT_2D);
+          lc.restore();
+
+          lc.restore();
+        }
+
+        // (B) 100% 官方原版三刃无损纯色锁合填充 + 53.62° 钛金高光斜掠
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = fullLockMix;
+          lc.fillStyle = GLM_OBSIDIAN;
+          lc.fill(FULL_Z_2D);
+
+          // 与建筑刃面平行呼应的拉丝钛白斜掠高光 (3.74s -> 4.66s)
+          const sheenP = CURVE.liftShift(seg(t, 3.74, 4.66));
+          if (sheenP > 0.001 && sheenP < 0.999) {
+            lc.save();
+            lc.clip(FULL_Z_2D);
+            const sweepPos = lerp(-6, 30, sheenP);
+            // 沿法向 (NX, NY) 扫过全部三刃，高光带本身严格保持 53.62° 建筑斜角！
+            const gx0 = sweepPos * NX - 4.8 * NX;
+            const gy0 = sweepPos * NY - 4.8 * NY;
+            const gx1 = sweepPos * NX + 4.8 * NX;
+            const gy1 = sweepPos * NY + 4.8 * NY;
+            const sg = lc.createLinearGradient(gx0, gy0, gx1, gy1);
+            sg.addColorStop(0, "rgba(255,255,255,0)");
+            sg.addColorStop(0.5, "rgba(255,255,255,0.44)");
+            sg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.88;
+            lc.fillStyle = sg;
+            lc.fillRect(0, 0, 24, 24);
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        // (C) 双刃锁合瞬间，在两条精确 53.62° 平行负空间缝隙中掠过对称电蓝微光脉冲！(3.16s -> 3.76s)
+        const gapP = CURVE.laserOut(seg(t, 3.16, 3.76));
+        if (gapP > 0.005 && gapP < 0.995) {
+          const gapAlpha = Math.sin(Math.pow(gapP, 0.55) * Math.PI) * 0.92;
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = gapAlpha;
+          lc.lineCap = "round";
+
+          // 上缝隙中心通道：(13.42, 2.00) -> (11.24, 4.95)，沿 53.62° 向下闪掠
+          const uStart = { x: 14.08, y: 1.10 };
+          const uEnd   = { x: 10.60, y: 5.82 };
+          const uHead = lerp(0.0, 1.0, gapP);
+          const uTail = Math.max(0.0, uHead - 0.52);
+          const ux0 = lerp(uStart.x, uEnd.x, uTail);
+          const uy0 = lerp(uStart.y, uEnd.y, uTail);
+          const ux1 = lerp(uStart.x, uEnd.x, uHead);
+          const uy1 = lerp(uStart.y, uEnd.y, uHead);
+
+          const ug = lc.createLinearGradient(ux0, uy0, ux1, uy1);
+          ug.addColorStop(0, "rgba(56, 89, 255, 0)");
+          ug.addColorStop(0.55, ZHIPU_BLUE);
+          ug.addColorStop(1, "#85A3FF");
+          lc.strokeStyle = ug;
+          lc.lineWidth = lerp(0.62, 0.16, gapP);
+          lc.beginPath();
+          lc.moveTo(ux0, uy0);
+          lc.lineTo(ux1, uy1);
+          lc.stroke();
+
+          // 下缝隙中心通道：(10.55, 22.00) -> (12.73, 19.05)，沿 53.62° 反向向上对称闪掠！
+          const dStart = { x:  9.89, y: 22.90 };
+          const dEnd   = { x: 13.37, y: 18.18 };
+          const dx0 = lerp(dStart.x, dEnd.x, uTail);
+          const dy0 = lerp(dStart.y, dEnd.y, uTail);
+          const dx1 = lerp(dStart.x, dEnd.x, uHead);
+          const dy1 = lerp(dStart.y, dEnd.y, uHead);
+
+          const dg = lc.createLinearGradient(dx0, dy0, dx1, dy1);
+          dg.addColorStop(0, "rgba(56, 89, 255, 0)");
+          dg.addColorStop(0.55, ZHIPU_BLUE);
+          dg.addColorStop(1, "#85A3FF");
+          lc.strokeStyle = dg;
+          lc.beginPath();
+          lc.moveTo(dx0, dy0);
+          lc.lineTo(dx1, dy1);
+          lc.stroke();
+
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 53.62° 激光标尺与三刃蓄势 -> Act 2 三刃切合 -> Act 3 GLM）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（53.62° 激光基准线 -> 建筑制图坐标 -> 三平行光刃蓄势冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：GLM / Z.ai 三刃官方斜切 Z 与下方几何建筑大字 GLM
+        if (t >= 2.18) {
+          const baseLogoSize = 248;
+          const unit = baseLogoSize / 24;
+
+          // 顺着双翼锁合与负空间脉冲自然微抬 66px，无缝抵达黄金上锚点
+          const liftP = CURVE.liftShift(seg(t, 3.84, 4.82));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 66;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.38;
+          c.save();
+          c.translate(logoX, logoY);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中建筑工业几何大字 "GLM" 逐字破线斜切浮起 (4.10s -> 5.06s)
+          if (t >= 4.08) {
+            const wordText = "GLM";
+            const chars = Array.from(wordText);
+            const fontSize = 86;
+            // Bahnschrift (DIN 建筑工业无衬线) + Segoe UI Bold 回退，刚劲精准，完美呼应 Z.ai 建筑三刃！
+            c.font = `700 ${fontSize}px "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+            const letterSpacing = 18;
+            const charWidths = chars.map((ch) => c.measureText(ch).width);
+            const wordWidth =
+              charWidths.reduce((a, b) => a + b, 0) + (chars.length - 1) * letterSpacing;
+
+            const startX = W * 0.5 - wordWidth * 0.5;
+            // Z 底边位于 logoEndY + 10*unit = logoEndY + 103.3px；留 54px 净间距
+            const textTopY = logoEndY + 10.0 * unit + 54;
+            const textBaselineY = textTopY + fontSize * 0.74;
+
+            const liveLogoBottom = logoY + 10.0 * unit;
+            const clipTop = Math.max(textTopY - 12, liveLogoBottom + 14);
+            const clipBottom = textBaselineY + fontSize * 0.24;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(startX - 50, clipTop, wordWidth + 100, clipH);
+              c.clip();
+
+              c.fillStyle = GLM_OBSIDIAN;
+              c.textBaseline = "alphabetic";
+
+              let cursorX = startX;
+              for (let i = 0; i < chars.length; i++) {
+                const delay = i * 0.055; // G -> L -> M 55ms 笃定节奏浮起
+                const cp = CURVE.wordReveal(seg(t, 4.10 + delay, 4.92 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(36, 0, cp);
+                  // 细微呼应 53.62° 刃面角度的斜向上抬偏移
+                  const slideX = -riseY * 0.22;
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.fillText(chars[i], cursorX + slideX, textBaselineY + riseY);
+                  c.restore();
+                }
+                cursorX += charWidths[i] + letterSpacing;
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.08;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.66 && t <= 3.52) {
+          // 三刃压聚冲峰 + 主脊切落 + 双翼高速锁合段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.66) / 1.86) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

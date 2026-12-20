@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>DeepSeek Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        billiardOut:  makeAECurve(0, 100),   // 声呐脉冲、海面展开、水珠飞溅
+        dropIn:       makeAECurve(100, 0),   // 深海暗流下潜后向上冲刺破水（峰速交接 Act 2！）
+        diveArc:      makeAECurve(40, 88),   // 深海流光丝带盘游蓄势
+        breachLeap:   makeAECurve(16, 100),  // 蓝鲸破浪腾跃：极强初速冲出水面 + 失重感超长减速归正！
+        fluidFill:    makeAECurve(32, 96),   // 蓝鲸液态海洋波纹灌注成型
+        liftShift:    makeAECurve(58, 100),  // 蓝鲸优雅上抬让位 & 陶瓷液态扫光
+        wordReveal:   makeAECurve(15, 100),  // 官方定制矢量 deepseek 逐字破浪浮起
+        softSettle:   makeAECurve(60, 100),  // 柔和锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. DeepSeek 100% 官方原版蓝鲸 SVG + 100% 官方原版 8 字母定制矢量 wordmark
+       *    官方标志蓝: #4D6BFE
+       * ========================================================================== */
+      const WHALE_SVG_D =
+        "M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z";
+
+      const WHALE_PATH_2D = new Path2D(WHALE_SVG_D);
+      const WHALE_CX = 12.0;
+      const WHALE_CY = 11.82; // 视觉重心精确微调居中
+
+      // 官方 deepseek-text.svg 拆分为 8 个严格从左到右排列的独立官方矢量字母 d-e-e-p-s-e-e-k！
+      const LETTER_PATHS_D = [
+        // d
+        "M8.7 5.215h1.83v2.838H8.7c-1.135 0-2.28.282-3.019 1.068-.738.785-1.016 1.99-1.016 3.194s.267 2.408 1.016 3.193c.75.786 1.884 1.068 3.018 1.068 1.135 0 2.28-.282 3.018-1.068.739-.785 1.017-1.99 1.017-3.193V.649h3.21v18.755h-3.21V18.21h-.589a3.498 3.498 0 01-.192.199c-.803.733-2.034.995-3.243.995-1.894 0-3.788-.472-5.03-1.78C2.44 16.314 2 14.303 2 12.303c0-2 .45-4 1.68-5.32 1.242-1.308 3.136-1.77 5.02-1.77z",
+        // e
+        "M32.05 13.204v-1.14c0-2.064-.46-4.137-1.754-5.498-1.285-1.362-3.264-1.843-5.223-1.843-1.958 0-3.928.492-5.222 1.843-1.295 1.35-1.755 3.434-1.755 5.497 0 2.063.47 4.136 1.755 5.498 1.284 1.36 3.264 1.843 5.222 1.843 1.959 0 3.938-.493 5.223-1.843.663-.692 1.102-1.582 1.38-2.566h-3.168a5.026 5.026 0 01-.3.367c-.77.816-1.958 1.11-3.135 1.11-1.177 0-2.365-.304-3.136-1.11-.77-.807-1.048-2.063-1.048-3.299 0-1.236.278-2.482 1.049-3.298.77-.817 1.958-1.11 3.135-1.11 1.177 0 2.365.293 3.136 1.11.535.565.834 1.34.963 2.167H23.5v2.272h8.55z",
+        // e
+        "M48.168 12.063v1.141h-8.55v-2.272h5.671c-.129-.827-.428-1.602-.963-2.167-.77-.817-1.959-1.11-3.136-1.11s-2.365.293-3.136 1.11c-.77.816-1.049 2.063-1.049 3.298 0 1.236.279 2.492 1.05 3.299.77.806 1.958 1.11 3.135 1.11 1.177 0 2.365-.294 3.136-1.11.107-.116.203-.241.299-.367h3.168c-.278.985-.717 1.874-1.38 2.566-1.285 1.35-3.264 1.843-5.223 1.843s-3.938-.482-5.222-1.843c-1.285-1.362-1.756-3.435-1.756-5.498s.46-4.147 1.755-5.497c1.296-1.351 3.264-1.843 5.223-1.843s3.938.481 5.222 1.843c1.296 1.36 1.756 3.434 1.756 5.497z",
+        // p
+        "M57.564 18.9h-1.83v-2.837h1.83c1.134 0 2.28-.283 3.017-1.068.739-.785 1.017-1.99 1.017-3.194s-.267-2.408-1.017-3.194c-.749-.785-1.883-1.068-3.017-1.068s-2.28.283-3.018 1.068c-.738.786-1.017 1.99-1.017 3.194v11.655h-3.21V4.712h3.21v1.194h.59a3.42 3.42 0 01.186-.194l.005-.005c.803-.733 2.034-.995 3.243-.995 1.895 0 3.788.471 5.03 1.78 1.241 1.31 1.68 3.32 1.68 5.32 0 2-.45 4-1.68 5.319-1.23 1.32-3.135 1.77-5.019 1.77z",
+        // s
+        "M78.635 18.315c-1.284.806-3.263 1.089-5.222 1.089-1.958 0-3.917-.294-5.212-1.09-1.295-.795-1.755-2.03-1.755-3.246h3.767c0 .472.225.953.824 1.257.6.304 1.54.419 2.462.419.92 0 1.851-.115 2.46-.42.611-.303.825-.784.825-1.256 0-.47-.214-.952-.824-1.256-.61-.304-1.627-.419-2.547-.419-1.777 0-3.563-.293-4.73-1.09-1.167-.795-1.584-2.03-1.584-3.245 0-1.215.417-2.44 1.584-3.246 1.167-.807 2.953-1.09 4.73-1.09 1.776 0 3.564.294 4.73 1.09 1.167.795 1.584 2.031 1.584 3.246h-3.264c0-.471-.203-.942-.749-1.257-.546-.303-1.391-.419-2.226-.419s-1.68.105-2.226.42c-.556.303-.75.785-.75 1.256 0 .47.204.942.75 1.256.545.304 1.316.42 2.151.42 1.959 0 3.938.292 5.222 1.088 1.295.796 1.756 2.032 1.756 3.246 0 1.215-.471 2.44-1.756 3.247z",
+        // e
+        "M96.507 12.063v1.141h-8.55v-2.272h5.672c-.129-.827-.429-1.602-.963-2.167-.771-.817-1.959-1.11-3.136-1.11s-2.366.293-3.136 1.11c-.77.816-1.048 2.063-1.048 3.298 0 1.236.278 2.492 1.048 3.299.77.806 1.959 1.11 3.135 1.11 1.178 0 2.366-.294 3.137-1.11.106-.116.203-.241.3-.367h3.167c-.279.985-.717 1.874-1.38 2.566-1.284 1.35-3.265 1.843-5.224 1.843-1.957 0-3.938-.482-5.222-1.843-1.284-1.362-1.754-3.435-1.754-5.498s.46-4.147 1.754-5.497c1.296-1.351 3.265-1.843 5.222-1.843 1.96 0 3.94.481 5.224 1.843 1.294 1.36 1.754 3.434 1.754 5.497z",
+        // e
+        "M112.624 13.204v-1.14c0-2.064-.46-4.137-1.754-5.498-1.285-1.362-3.265-1.843-5.223-1.843-1.959 0-3.928.492-5.222 1.843-1.296 1.35-1.756 3.434-1.756 5.497 0 2.063.471 4.136 1.756 5.498 1.284 1.36 3.263 1.843 5.222 1.843 1.958 0 3.938-.493 5.223-1.843.663-.692 1.102-1.582 1.38-2.566h-3.168l-.012.016c-.093.12-.185.24-.288.35-.77.817-1.957 1.11-3.135 1.11-1.177 0-2.365-.303-3.136-1.11-.77-.806-1.049-2.062-1.049-3.298 0-1.236.279-2.482 1.049-3.298.771-.817 1.959-1.11 3.136-1.11 1.178 0 2.365.293 3.135 1.11.536.565.836 1.34.964 2.167h-5.672v2.272h8.55z",
+        // k (stem + diagonal arms combined)
+        "M117.986 0h-3.21v19.404h3.21V0zM128.73 19.404l-5.264-7.78 5.264-6.252h-3.97l-5.265 6.251 5.265 7.78h3.97z"
+      ];
+      const LETTER_PATHS_2D = LETTER_PATHS_D.map((d) => new Path2D(d));
+      const TEXT_MIN_X = 2.0;
+      const TEXT_MAX_X = 128.73;
+      const TEXT_CENTER_X = (TEXT_MIN_X + TEXT_MAX_X) * 0.5; // 65.365
+
+      const DS_BLUE = "#4D6BFE";
+      const DS_BLUE_LIGHT = "#889EFF";
+      const DS_BLUE_DEEP = "#3451E6";
+
+      /* ============================================================================
+       * 3. 预计算 Act 1 深海潜行跃升流体弧线 LUT（240 等弧长采样点）
+       *    路径：从中心海面轻潜向右下方深海蓄势 -> 优雅回弯自左下猛然腾跃冲破中心海面！
+       * ========================================================================== */
+      function buildDeepDiveLUT() {
+        const raw = [];
+        // 三段平滑三次贝塞尔连接，形成极具生命力的“深潜回游 → 冲破海面”S型流畅跃鲸弧！
+        const segs = [
+          // 1. 中心出发优雅向右下方深潜
+          { p0: [0, 12], p1: [110, 18], p2: [185, 115], p3: [120, 188] },
+          // 2. 深海底部回旋蓄力滑向左下方
+          { p0: [120, 188], p1: [55, 260], p2: [-150, 235], p3: [-168, 120] },
+          // 3. 蓄满动量自左下方昂首猛冲向上破水直抵中心跃升点！
+          { p0: [-168, 120], p1: [-185, 25], p2: [-72, -14], p3: [0, -18] },
+        ];
+        const stepsPerSeg = 90;
+        for (let s = 0; s < segs.length; s++) {
+          const { p0, p1, p2, p3 } = segs[s];
+          const startI = s === 0 ? 0 : 1;
+          for (let i = startI; i <= stepsPerSeg; i++) {
+            const u = i / stepsPerSeg;
+            const inv = 1 - u;
+            const x = inv*inv*inv*p0[0] + 3*inv*inv*u*p1[0] + 3*inv*u*u*p2[0] + u*u*u*p3[0];
+            const y = inv*inv*inv*p0[1] + 3*inv*inv*u*p1[1] + 3*inv*u*u*p2[1] + u*u*u*p3[1];
+            raw.push({ x, y });
+          }
+        }
+        const cum = [0];
+        for (let i = 1; i < raw.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+        }
+        const total = cum[cum.length - 1];
+        const SAMPLES = 240;
+        const lut = [];
+        let j = 0;
+        for (let i = 0; i <= SAMPLES; i++) {
+          const target = (i / SAMPLES) * total;
+          while (j < cum.length - 2 && cum[j + 1] < target) j++;
+          const segLen = cum[j + 1] - cum[j] || 1;
+          const local = (target - cum[j]) / segLen;
+          lut.push({
+            x: lerp(raw[j].x, raw[j + 1].x, local),
+            y: lerp(raw[j].y, raw[j + 1].y, local),
+          });
+        }
+        return lut;
+      }
+      const DIVE_LUT = buildDeepDiveLUT();
+
+      // 破水瞬间 7 颗克制精致的水珠抛物线参数（确定性种子，零闪烁）
+      const DROPLETS = [
+        { ang: -138, dist: 168, r: 7.4, delay: 0.00 },
+        { ang: -116, dist: 204, r: 6.0, delay: 0.03 },
+        { ang:  -92, dist: 186, r: 6.8, delay: 0.01 },
+        { ang:  -64, dist: 208, r: 6.2, delay: 0.04 },
+        { ang:  -38, dist: 172, r: 7.2, delay: 0.02 },
+        { ang: -156, dist: 140, r: 5.2, delay: 0.06 },
+        { ang:  -18, dist: 152, r: 5.4, delay: 0.05 },
+      ];
+
+      /* ============================================================================
+       * 4. 1920x1080 画布与 16 子帧物理亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 5. ACT 1 — 深海求索序幕：静谧海平线 + 深海声呐探测回波 -> 蓝鲸深潜暗流蓄势冲峰
+       *    时间段：0.00s -> 2.42s（在 t = 2.22s 冲破海平线峰速交接 Act 2！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.95) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5 + 16; // 海平线略位于中心偏下 16px，为蓝鲸腾跃留出呼吸天空
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 2.85s): 极简高级深海海平波纹线 ---
+        // 0.08s 从中心向两侧丝滑展开 -> 2.22s 被蓝鲸破水抬起激波 -> 2.82s 温柔消融归于纯白
+        const lineSpread = CURVE.billiardOut(seg(t, 0.08, 0.72));
+        const lineFade = 1 - CURVE.softSettle(seg(t, 2.34, 2.86));
+        if (lineSpread > 0.005 && lineFade > 0.005) {
+          const halfW = lerp(0, 310, lineSpread);
+          const breachShock = Math.sin(seg(t, 2.16, 2.72) * Math.PI);
+          c.save();
+          const grad = c.createLinearGradient(-halfW, 0, halfW, 0);
+          grad.addColorStop(0, "rgba(77, 107, 254, 0)");
+          grad.addColorStop(0.22, "rgba(77, 107, 254, 0.55)");
+          grad.addColorStop(0.5, "rgba(77, 107, 254, 0.85)");
+          grad.addColorStop(0.78, "rgba(77, 107, 254, 0.55)");
+          grad.addColorStop(1, "rgba(77, 107, 254, 0)");
+          c.strokeStyle = grad;
+          c.globalAlpha = lineFade;
+          c.lineWidth = lerp(2.6, 1.8, lineSpread) + 1.4 * breachShock;
+          c.lineCap = "round";
+          c.beginPath();
+          const steps = 64;
+          for (let i = 0; i <= steps; i++) {
+            const x = lerp(-halfW, halfW, i / steps);
+            const distN = Math.abs(x) / Math.max(1, halfW);
+            const env = Math.cos(distN * Math.PI * 0.5);
+            // 平时极优雅微浪，2.22s 蓝鲸冲破海面时涌起柔和浪峰！
+            const gentleWave = Math.sin(x * 0.022 - t * 4.5) * 4.5 * env;
+            const breachWave = -Math.cos(distN * Math.PI * 2.2) * 18 * breachShock * env;
+            const y = gentleWave + breachWave;
+            if (i === 0) c.moveTo(x, y);
+            else c.lineTo(x, y);
+          }
+          c.stroke();
+          c.restore();
+        }
+
+        // --- Beat 1B (0.28s -> 1.48s): 深海求索声呐脉冲 (向海面下方发出两道探测半圆波) ---
+        if (t >= 0.26 && t <= 1.56) {
+          c.save();
+          // 裁剪到海平线下方，凸显“深海探索”意境！
+          c.beginPath();
+          c.rect(-400, 0, 800, 420);
+          c.clip();
+
+          // 声呐源点微光
+          const srcEnv = Math.sin(seg(t, 0.26, 1.24) * Math.PI);
+          if (srcEnv > 0.01) {
+            c.fillStyle = DS_BLUE;
+            c.globalAlpha = srcEnv * 0.9;
+            c.beginPath();
+            c.arc(0, 6, 6.5 * (0.6 + 0.4 * srcEnv), 0, Math.PI * 2);
+            c.fill();
+          }
+
+          // 两道向深海扩散的钴蓝半圆声呐波
+          for (let k = 0; k < 2; k++) {
+            const sp = CURVE.billiardOut(seg(t, 0.34 + k * 0.28, 1.24 + k * 0.28));
+            if (sp > 0.005 && sp < 0.995) {
+              const r = lerp(12, 228 + k * 48, sp);
+              c.globalAlpha = (1 - sp) * (1 - sp) * (0.58 - k * 0.12);
+              c.strokeStyle = DS_BLUE;
+              c.lineWidth = lerp(2.8, 0.9, sp);
+              c.beginPath();
+              c.arc(0, 6, r, 0, Math.PI);
+              c.stroke();
+            }
+          }
+          c.restore();
+        }
+
+        // --- Beat 1C (1.02s -> 2.40s): 深海暗流鲸影下潜盘旋 -> 向上加速猛冲破水！ ---
+        if (t >= 1.00 && t <= 2.44) {
+          // 复合速度推进：前半优雅下潜回旋，后半 (1.72s -> 2.24s) 叠加落体冲峰加速破水！
+          const u1 = CURVE.diveArc(seg(t, 1.02, 2.26));
+          const uBoost = CURVE.dropIn(seg(t, 1.72, 2.24));
+          const headP = clamp01(u1 * 0.72 + uBoost * 0.28);
+          const tailP = clamp01(CURVE.diveArc(seg(t, 1.26, 2.40)) * 0.78 + CURVE.dropIn(seg(t, 1.88, 2.38)) * 0.22);
+          const fadeOut = 1 - CURVE.billiardOut(seg(t, 2.22, 2.42));
+
+          const iEnd = Math.min(DIVE_LUT.length - 1, Math.floor(headP * (DIVE_LUT.length - 1)));
+          const iStart = Math.max(0, Math.min(iEnd, Math.floor(tailP * (DIVE_LUT.length - 1))));
+
+          if (iEnd > iStart && fadeOut > 0.005) {
+            c.save();
+            c.lineCap = "round";
+            c.lineJoin = "round";
+            const span = iEnd - iStart;
+            for (let i = iStart; i < iEnd; i += 2) {
+              const f = (i - iStart) / Math.max(1, span);
+              const a = DIVE_LUT[i];
+              const b = DIVE_LUT[Math.min(iEnd, i + 2)];
+              const w = lerp(2.0, 20.0, Math.pow(f, 0.85)) * (0.35 + 0.65 * fadeOut);
+              c.globalAlpha = Math.pow(f, 1.2) * 0.94 * fadeOut;
+              c.strokeStyle = f > 0.72 ? DS_BLUE : DS_BLUE_LIGHT;
+              c.lineWidth = w;
+              c.beginPath();
+              c.moveTo(a.x, a.y);
+              c.lineTo(b.x, b.y);
+              c.stroke();
+            }
+
+            // 前端水锋光头
+            const tip = DIVE_LUT[iEnd];
+            c.globalAlpha = fadeOut;
+            c.fillStyle = DS_BLUE;
+            c.beginPath();
+            c.arc(tip.x, tip.y, lerp(8, 13.5, headP), 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+          }
+        }
+
+        // --- Beat 1D (2.20s -> 3.05s): 蓝鲸冲破海面瞬间的精致流线水滴微粒子 ---
+        if (t >= 2.20 && t <= 3.08) {
+          c.save();
+          c.lineCap = "round";
+          for (let i = 0; i < DROPLETS.length; i++) {
+            const d = DROPLETS[i];
+            const dp = CURVE.billiardOut(seg(t, 2.22 + d.delay, 2.96 + d.delay));
+            if (dp <= 0.005 || dp >= 0.995) continue;
+            const rad = (d.ang * Math.PI) / 180;
+            const dist = lerp(24, d.dist, dp);
+            const prevDist = Math.max(16, dist - lerp(18, 2, dp));
+            const gravityDrop = dp * dp * 38;
+            const x = Math.cos(rad) * dist;
+            const y = Math.sin(rad) * dist + gravityDrop;
+            const px = Math.cos(rad) * prevDist;
+            const py = Math.sin(rad) * prevDist + Math.max(0, (dp - 0.06) * (dp - 0.06) * 38);
+            const alpha = Math.sin(dp * Math.PI) * (1 - dp * 0.45) * 0.88;
+            const r = lerp(d.r, 1.8, dp);
+            if (alpha > 0.01) {
+              c.globalAlpha = alpha;
+              c.strokeStyle = i % 2 === 0 ? DS_BLUE : DS_BLUE_LIGHT;
+              c.lineWidth = r;
+              c.beginPath();
+              c.moveTo(px, py);
+              c.lineTo(x, y);
+              c.stroke();
+            }
+          }
+          c.restore();
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 6. ACT 2 — 高潮本体：蓝鲸破浪而出 + 液态深海波浪灌注成型 + 45° 冰白液态高光
+       *    起始时间严格锁死在 Act 1 破水峰速帧 t = 2.20s！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.68) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.30, 3.54));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 破浪锁合外轮廓极淡钴蓝水波微光扩散 (3.32s -> 3.92s)
+        const lockPulse = seg(t, 3.32, 3.92);
+        if (lockPulse > 0 && lockPulse < 1) {
+          const env = Math.sin(Math.pow(lockPulse, 0.55) * Math.PI);
+          const exp = 1 + 0.032 * CURVE.billiardOut(lockPulse);
+          lc.save();
+          lc.scale(unit * exp, unit * exp);
+          lc.translate(-WHALE_CX, -WHALE_CY);
+          lc.strokeStyle = "rgba(77, 107, 254, 0.30)";
+          lc.lineWidth = lerp(0.26, 0.05, lockPulse);
+          lc.globalAlpha = env * 0.85;
+          lc.stroke(WHALE_PATH_2D);
+          lc.restore();
+        }
+
+        // (B) 启用 100% 官方原版 DeepSeek 蓝鲸硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-WHALE_CX, -WHALE_CY);
+        lc.clip(WHALE_PATH_2D);
+        lc.translate(WHALE_CX, WHALE_CY);
+
+        // 1) 液态深海波浪斜向灌注：顺着鲸鱼从头腹到尾鳍的腾跃流向涌流填满！(2.20s -> 3.42s)
+        if (fullLockMix < 0.999) {
+          const fillP = CURVE.fluidFill(seg(t, 2.20, 3.42));
+          if (fillP > 0.002) {
+            lc.save();
+            // 旋转 -32° 使液态波面顺着鲸鱼腾跃的方向（左下 -> 右上尾鳍）涌进！
+            lc.rotate((-32 * Math.PI) / 180);
+            const frontX = lerp(-16, 17.5, fillP);
+
+            // 带正弦动态液面波纹的前沿轮廓
+            lc.beginPath();
+            lc.moveTo(-20, -20);
+            const wSteps = 32;
+            const waveAmp = lerp(1.6, 0.2, fillP);
+            for (let i = 0; i <= wSteps; i++) {
+              const wy = lerp(-18, 18, i / wSteps);
+              const wx = frontX + Math.sin(wy * 0.55 - t * 14) * waveAmp;
+              lc.lineTo(wx, wy);
+            }
+            lc.lineTo(-20, 20);
+            lc.closePath();
+
+            // 液态渐层：主体纯正 #4D6BFE，浪冠最前沿泛一抹晶莹浅海蓝 #889EFF！
+            const lg = lc.createLinearGradient(frontX - 5.5, 0, frontX + 1.5, 0);
+            lg.addColorStop(0, DS_BLUE);
+            lg.addColorStop(0.75, DS_BLUE);
+            lg.addColorStop(1, DS_BLUE_LIGHT);
+            lc.fillStyle = lg;
+            lc.fill();
+            lc.restore();
+          }
+        }
+
+        // 2) 100% 官方原版无损纯正钴蓝填充锁合
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          lc.translate(-WHALE_CX, -WHALE_CY);
+          lc.fillStyle = DS_BLUE;
+          lc.fill(WHALE_PATH_2D);
+          lc.restore();
+        }
+
+        // 3) 45° 冰白液态玻璃高光扫掠 (3.78s -> 4.72s)
+        const sheenP = CURVE.liftShift(seg(t, 3.78, 4.72));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-18, 18, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 5.6, sweepPos - 5.6, sweepPos + 5.6, sweepPos + 5.6);
+          sg.addColorStop(0, "rgba(255,255,255,0)");
+          sg.addColorStop(0.5, "rgba(255,255,255,0.56)");
+          sg.addColorStop(1, "rgba(255,255,255,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.82;
+          lc.fillStyle = sg;
+          lc.fillRect(-15, -15, 30, 30);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 WHALE_PATH_2D 硬裁剪模具
+
+        // (C) 破水跃升阶段在蓝鲸背脊外缘掠过的一抹极细亮蓝轮廓水流光 (2.22s -> 3.12s)
+        const rimEnv = Math.sin(seg(t, 2.22, 3.12) * Math.PI);
+        if (rimEnv > 0.01) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-WHALE_CX, -WHALE_CY);
+          lc.strokeStyle = DS_BLUE_LIGHT;
+          lc.lineWidth = 0.28;
+          lc.globalAlpha = rimEnv * 0.52;
+          lc.stroke(WHALE_PATH_2D);
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 7. 完整单瞬时画面合成（Act 1 深海声呐与潜行 -> Act 2 破浪跃鲸 -> Act 3 官方字标）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（海平波纹 + 深海声呐 + 深潜暗流冲破海面 + 破水水珠）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：DeepSeek 蓝鲸跃升与官方定制矢量字标 deepseek
+        if (t >= 2.18) {
+          const baseLogoSize = 276; // 鲸鱼略偏宽扁有机形态，276px 与 GPT/Claude 264px 视觉体量完美对齐！
+
+          // 承接 Act 1 冲破海面的高速动能：从左下略低位置腾跃弧线跃至中心并优雅抬头归正！
+          const leapP = CURVE.breachLeap(seg(t, 2.20, 4.18));
+          const leapX = lerp(-46, 0, leapP);
+          // 抛物线腾跃纵坐标：从水下 +96px 猛跃冲高带一丝失重优雅弧顶 (-14px) 落回中心 0
+          const leapArcY = lerp(96, 0, leapP) - Math.sin(leapP * Math.PI) * 26;
+          // 优雅抬头俯仰角：刚破水时昂首 +26°，跃至高空绵长丝滑归正至 0°！
+          const rotRad = lerp((26 * Math.PI) / 180, 0, leapP);
+          const scale = lerp(0.54, 1.0, leapP);
+
+          // 顺着跃升最后 16% 长尾无缝微抬 70px，为下方官方 deepseek 腾出黄金舞台！
+          const liftP = CURVE.liftShift(seg(t, 3.86, 4.84));
+          const logoX = W * 0.5 + leapX;
+          const logoEndY = H * 0.5 - 70;
+          const logoY = lerp(H * 0.5 + leapArcY, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.68;
+          c.save();
+          c.translate(logoX, logoY);
+          c.rotate(rotRad);
+          c.scale(scale, scale);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中 100% 官方定制矢量字标 "deepseek" 逐字破浪浮现 (4.10s -> 5.14s)
+          if (t >= 4.10) {
+            // 精确缩放到视觉字高 ~88px（对应 SVG viewBox 131x24，总宽度约 418px，气场完美匹敌 ChatGPT & Claude！）
+            const textScale = 3.30;
+            const textOriginX = W * 0.5 - TEXT_CENTER_X * textScale;
+            const textTopY = logoEndY + baseLogoSize * 0.5 + 34; // Logo 终态下缘下方精致留白
+
+            // 隐形水平裁切盒（确保绝对不碰上方鲸尾/腹部，且覆盖 p 的下伸部 y=24）
+            const clipTop = Math.max(textTopY - 12, logoY + baseLogoSize * 0.48 * scale + 10);
+            const clipBottom = textTopY + 25.5 * textScale;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 320, clipTop, 640, clipH);
+              c.clip();
+
+              for (let i = 0; i < LETTER_PATHS_2D.length; i++) {
+                const delay = i * 0.028; // 8 个字母 28ms 流畅海浪接力浮起
+                const cp = CURVE.wordReveal(seg(t, 4.12 + delay, 4.92 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(36, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = DS_BLUE;
+                  c.fill(LETTER_PATHS_2D[i], "evenodd");
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 8. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.05;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.75 && t <= 3.35) {
+          // 暗流冲刺破水 + 蓝鲸腾跃最高速窗口：饱满 180°~220° 流体动态模糊！
+          const peak = Math.sin(clamp01((t - 1.75) / 1.60) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

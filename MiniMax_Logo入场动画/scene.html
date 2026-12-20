@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>MiniMax Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        billiardOut: makeAECurve(0, 100),   // 基线划出、频谱弹入、断口脉冲
+        dropIn:      makeAECurve(88, 0),    // 频谱压缩聚能冲峰（铁律二：峰速引爆 Act 2！）
+        leftWave:    makeAECurve(16, 62),   // 左半波高速冲刺（末速仍保持强劲动能，无缝接力右波！）
+        rightWave:   makeAECurve(12, 100),  // 右半波承接强劲初速冲过第二主峰 -> 极其丝滑长尾收尾！
+        ampOpen:     makeAECurve(24, 100),  // 纵轴振幅呼吸舒展
+        liftShift:   makeAECurve(58, 100),  // Logo 优雅上抬让位 & 陶瓷高光扫掠
+        wordReveal:  makeAECurve(15, 100),  // 官方 MINIMAX 定制矢量破线浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. MiniMax 100% 官方原版双波矢量 + 官方 7 字母定制矢量 wordmark (MINIMAX)
+       *    官方品牌渐变: #E2167E (品红) -> #FE603C (珊瑚橙)
+       * ========================================================================== */
+      const MINIMAX_SVG_D =
+        "M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z";
+
+      const MINIMAX_PATH_2D = new Path2D(MINIMAX_SVG_D);
+      const LOGO_CX = 12.0;
+      const LOGO_CY = 12.0;
+
+      // 官方 minimax-text.svg 严格拆分为 7 个独立定制矢量字母 M - I - N - I - M - A - X
+      const MINIMAX_LETTERS_D = [
+        // M
+        "M2 22V2h4.23l4.41 6.828L14.93 2h3.988v20l-3.987-.06V9.25l-3.263 4.714H9.674L6.23 9.25V22H2z",
+        // I
+        "M26.471 2h-3.867v20h3.867V2z",
+        // N
+        "M30.036 2h4.049l7.492 12.387V2h3.988v20h-3.988L34.085 9.734V21.94h-4.049V2z",
+        // I
+        "M53.118 2h-4.109v20h4.109V2z",
+        // M
+        "M56.622 2v20h4.23V9.25l3.444 4.714h1.994l3.263-4.713V21.94l3.988.06V2h-3.988l-4.29 6.828L60.852 2h-4.23z",
+        // A (含内部三角镂空，使用 evenodd 填充)
+        "M76.079 22l6.344-20h5.076l6.404 20h-4.471l-.89-3.021h-7.139L80.49 22h-4.411zm6.369-6.405h5.078l-2.505-8.338-2.573 8.338z",
+        // X
+        "M111.97 2h-4.774l-3.619 6.082L99.885 2h-4.592l5.961 9.985L95.294 22h4.591l3.698-6.113 3.613 6.053h4.774l-6.025-9.956L111.97 2z",
+      ];
+      const MINIMAX_LETTER_2D = MINIMAX_LETTERS_D.map((d) => new Path2D(d));
+      const TEXT_CENTER_X = 56.985; // exact midpoint of [2.00, 111.97]
+
+      const MM_MAGENTA = "#E2167E";
+      const MM_CORAL   = "#FE603C";
+      const MM_HOTPINK = "#FF3D8B";
+      const MM_INK     = "#141416";
+
+      function makeBrandGrad(c, x0, x1) {
+        const g = c.createLinearGradient(x0, 0, x1, 0);
+        g.addColorStop(0, MM_MAGENTA);
+        g.addColorStop(0.52, "#F03860");
+        g.addColorStop(1, MM_CORAL);
+        return g;
+      }
+
+      /* ============================================================================
+       * 3. 精确构建 MiniMax 左右双声波中心骨架等弧长 LUT（在 0..24 官方坐标系内）
+       * ========================================================================== */
+      function samplePolylineAndArcs(ops, outSamples) {
+        const raw = [];
+        for (const op of ops) {
+          if (op.type === "line") {
+            const n = Math.max(4, Math.ceil(Math.hypot(op.x1 - op.x0, op.y1 - op.y0) * 5));
+            const startI = raw.length ? 1 : 0;
+            for (let i = startI; i <= n; i++) {
+              const f = i / n;
+              raw.push({ x: lerp(op.x0, op.x1, f), y: lerp(op.y0, op.y1, f) });
+            }
+          } else if (op.type === "arc") {
+            const n = 20;
+            const startI = raw.length ? 1 : 0;
+            for (let i = startI; i <= n; i++) {
+              const f = i / n;
+              const a = lerp(op.a0, op.a1, f);
+              raw.push({ x: op.cx + op.r * Math.cos(a), y: op.cy + op.r * Math.sin(a) });
+            }
+          }
+        }
+        const cum = [0];
+        for (let i = 1; i < raw.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+        }
+        const total = cum[cum.length - 1];
+        const lut = [];
+        let j = 0;
+        for (let i = 0; i <= outSamples; i++) {
+          const target = (i / outSamples) * total;
+          while (j < cum.length - 2 && cum[j + 1] < target) j++;
+          const segLen = cum[j + 1] - cum[j] || 1;
+          const local = (target - cum[j]) / segLen;
+          lut.push({
+            x: lerp(raw[j].x, raw[j + 1].x, local),
+            y: lerp(raw[j].y, raw[j + 1].y, local),
+          });
+        }
+        return lut;
+      }
+
+      // 左波精确中心骨架：(0.652, 11.522) -> 4 个半圆 U 弯 -> 终点 (12.045, 15.593)
+      const LEFT_WAVE_LUT = samplePolylineAndArcs([
+        { type: "line", x0: 0.652, y0: 11.10, x1: 0.652, y1: 12.900 },
+        { type: "arc",  cx: 2.070, cy: 12.900, r: 1.418, a0: Math.PI, a1: 0 }, // 底部 U 弯 (屏幕 y 向下：180° -> 0° 逆时针经过 +90° 底部!)
+        { type: "line", x0: 3.489, y0: 12.900, x1: 3.489, y1: 9.099 },
+        { type: "arc",  cx: 4.907, cy: 9.099,  r: 1.418, a0: Math.PI, a1: Math.PI * 2 }, // 顶部 U 弯 (经过 270° 顶部!)
+        { type: "line", x0: 6.326, y0: 9.099,  x1: 6.326, y1: 18.083 },
+        { type: "arc",  cx: 7.744, cy: 18.083, r: 1.418, a0: Math.PI, a1: 0 }, // 深底 U 弯
+        { type: "line", x0: 9.163, y0: 18.083, x1: 9.163, y1: 4.070 },
+        { type: "arc",  cx: 10.604,cy: 4.070,  r: 1.441, a0: Math.PI, a1: Math.PI * 2 }, // 冲天主峰 1
+        { type: "line", x0: 12.045,y0: 4.070,  x1: 12.045,y1: 16.05 },
+      ], 260);
+
+      // 右波精确中心骨架：(12.045, 18.040) -> 4 个半圆 U 弯 -> 终点 (23.348, 15.661)
+      const RIGHT_WAVE_LUT = samplePolylineAndArcs([
+        { type: "line", x0: 12.045,y0: 17.65,  x1: 12.045,y1: 19.974 },
+        { type: "arc",  cx: 13.441,cy: 19.974, r: 1.396, a0: Math.PI, a1: 0 }, // 最深深谷
+        { type: "line", x0: 14.837,y0: 19.974, x1: 14.837,y1: 4.070 },
+        { type: "arc",  cx: 16.278,cy: 4.070,  r: 1.441, a0: Math.PI, a1: Math.PI * 2 }, // 冲天主峰 2
+        { type: "line", x0: 17.719,y0: 4.070,  x1: 17.719,y1: 16.571 },
+        { type: "arc",  cx: 19.115,cy: 16.571, r: 1.396, a0: Math.PI, a1: 0 }, // 右谷
+        { type: "line", x0: 20.511,y0: 16.571, x1: 20.511,y1: 9.099 },
+        { type: "arc",  cx: 21.929,cy: 9.099,  r: 1.418, a0: Math.PI, a1: Math.PI * 2 }, // 右峰
+        { type: "line", x0: 23.348,y0: 9.099,  x1: 23.348,y1: 16.10 },
+      ], 260);
+
+      // 对应 MiniMax 标志真实的 9 根等间距竖直频谱柱横坐标 (x ∈ [0.652 .. 23.348])
+      const EQ_COLS = [
+        { x:  0.652, amp: 0.24, phase: 0.0 },
+        { x:  3.489, amp: 0.44, phase: 0.7 },
+        { x:  6.326, amp: 0.68, phase: 1.4 },
+        { x:  9.163, amp: 0.96, phase: 2.1 },
+        { x: 12.045, amp: 1.00, phase: 2.8 },
+        { x: 14.837, amp: 0.96, phase: 3.5 },
+        { x: 17.719, amp: 0.72, phase: 4.2 },
+        { x: 20.511, amp: 0.48, phase: 4.9 },
+        { x: 23.348, amp: 0.26, phase: 5.6 },
+      ];
+
+      /* ============================================================================
+       * 4. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 5. ACT 1 — 序幕：品红→珊瑚橙声学基线划破纯白 -> 9 频段多模态频谱共振 -> 聚能汇流左起笔冲峰
+       *    时间段：0.00s -> 2.34s（在 2.22s 峰速聚能瞬间引爆 Act 2 双波疾驰勾勒！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.48) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const baseLogoSize = 264;
+        const unit = baseLogoSize / 24; // 11px per SVG unit
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 1.15s): 声学基线从左向右疾驰划过 + 驻波心跳脉冲 ---
+        if (t >= 0.08 && t <= 1.24) {
+          const drawP = CURVE.billiardOut(seg(t, 0.08, 0.68));
+          const fadeOut = 1 - CURVE.softSettle(seg(t, 0.92, 1.22));
+          if (drawP > 0.005 && fadeOut > 0.005) {
+            const xStart = -12 * unit;
+            const xEnd = lerp(-12 * unit, 12 * unit, drawP);
+            const waveEnv = Math.sin(seg(t, 0.24, 1.16) * Math.PI);
+
+            c.save();
+            c.globalAlpha = fadeOut;
+            c.strokeStyle = makeBrandGrad(c, -12 * unit, 12 * unit);
+            c.lineWidth = lerp(4.0, 2.6, drawP);
+            c.lineCap = "round";
+            c.beginPath();
+            const steps = 64;
+            for (let i = 0; i <= steps; i++) {
+              const f = i / steps;
+              const x = lerp(xStart, xEnd, f);
+              const env = Math.sin(f * Math.PI);
+              // 流畅高频驻波心跳
+              const y = Math.sin(f * Math.PI * 5 - t * 14) * 26 * waveEnv * env;
+              if (i === 0) c.moveTo(x, y);
+              else c.lineTo(x, y);
+            }
+            c.stroke();
+
+            // 基线领跑亮针尖
+            if (drawP < 0.98) {
+              c.fillStyle = MM_CORAL;
+              c.beginPath();
+              c.arc(xEnd, 0, 6.5 * (1 - drawP * 0.5), 0, Math.PI * 2);
+              c.fill();
+            }
+            c.restore();
+          }
+        }
+
+        // --- Beat 1B (0.86s -> 2.38s): 9 根对应官方竖轴坐标的极简圆头声波频谱柱跃动 -> 向左端起笔点极速汇流冲峰！ ---
+        if (t >= 0.84 && t <= 2.42) {
+          const popP = CURVE.billiardOut(seg(t, 0.86, 1.38));
+          const gatherP = CURVE.dropIn(seg(t, 1.66, 2.24));
+          const handoffFade = 1 - CURVE.billiardOut(seg(t, 2.20, 2.38));
+
+          if (handoffFade > 0.005) {
+            // 起笔汇聚目标点正是左波真实起点 (-11.348, -0.478) * unit!
+            const targetX = (0.652 - LOGO_CX) * unit;
+            const targetY = (11.522 - LOGO_CY) * unit;
+
+            c.save();
+            c.lineCap = "round";
+            const brandGrad = makeBrandGrad(c, -12 * unit, 12 * unit);
+
+            for (let i = 0; i < EQ_COLS.length; i++) {
+              const col = EQ_COLS[i];
+              const colDelay = Math.abs(i - 4) * 0.025; // 从中央主峰向两侧对称绽放！
+              const cp = CURVE.billiardOut(seg(t, 0.88 + colDelay, 1.36 + colDelay));
+              if (cp <= 0.005) continue;
+
+              const baseX = (col.x - LOGO_CX) * unit;
+              // 汇流期 9 根频谱柱带着高速拖尾朝左波起笔点压聚！
+              const x = lerp(baseX, targetX, gatherP);
+              const yCenter = lerp(0, targetY, gatherP);
+
+              // 两拍极具律动感的声波频谱呼吸！
+              const beat = 0.55 + 0.45 * Math.sin(t * 9.5 - col.phase);
+              const halfH = (12 + 86 * col.amp * beat) * cp * (1 - gatherP * 0.92);
+              const strokeW = lerp(14.0, 11.5, gatherP);
+
+              // 汇流冲峰时每根光柱拖出朝向右后方的品红-珊瑚橙水平流光拖尾！
+              if (gatherP > 0.03) {
+                const tailX = lerp(baseX, targetX, Math.max(0, gatherP - 0.30));
+                c.save();
+                c.globalAlpha = 0.42 * gatherP * handoffFade;
+                c.strokeStyle = brandGrad;
+                c.lineWidth = strokeW * 0.72;
+                c.beginPath();
+                c.moveTo(tailX, yCenter);
+                c.lineTo(x, yCenter);
+                c.stroke();
+                c.restore();
+              }
+
+              c.save();
+              c.globalAlpha = clamp01(cp * 1.6) * handoffFade;
+              c.strokeStyle = brandGrad;
+              c.lineWidth = strokeW;
+              c.beginPath();
+              c.moveTo(x, yCenter - halfH);
+              c.lineTo(x, yCenter + halfH);
+              c.stroke();
+              c.restore();
+            }
+
+            // 汇流临门一脚在左波起点聚成的极亮品红启动光核 (1.96s -> 2.34s)
+            const ignite = CURVE.billiardOut(seg(t, 1.98, 2.26));
+            if (ignite > 0.01) {
+              c.save();
+              c.globalAlpha = ignite * handoffFade;
+              c.fillStyle = MM_MAGENTA;
+              c.beginPath();
+              c.arc(targetX, targetY, lerp(5, 13, ignite), 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 6. ACT 2 — 高潮本体：左波丝带高速蛇形穿刺 -> 中轴断口火花接力 -> 右波疾驰收束 + 45° 高光
+       *    100% 在官方 MINIMAX_PATH_2D 硬裁剪模具内部灌注，圆帽、弧度、线宽零误差！
+       * ========================================================================== */
+      function strokeWaveProgress(lc, lut, p, width) {
+        if (p <= 0.002) return null;
+        const maxIdx = Math.min(lut.length - 1, Math.floor(p * (lut.length - 1)));
+        if (maxIdx < 1) return lut[0];
+        lc.lineWidth = width;
+        lc.beginPath();
+        lc.moveTo(lut[0].x, lut[0].y);
+        for (let i = 1; i <= maxIdx; i++) {
+          lc.lineTo(lut[i].x, lut[i].y);
+        }
+        lc.stroke();
+        return lut[maxIdx];
+      }
+
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.68) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.52, 3.74));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 锁合瞬间外轮廓极淡品红->珊瑚橙声波微光脉冲 (3.50s -> 4.08s)
+        const lockPulse = seg(t, 3.50, 4.08);
+        if (lockPulse > 0 && lockPulse < 1) {
+          const env = Math.sin(Math.pow(lockPulse, 0.55) * Math.PI);
+          const exp = 1 + 0.026 * CURVE.billiardOut(lockPulse);
+          lc.save();
+          lc.scale(unit * exp, unit * exp);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          const pg = lc.createLinearGradient(0, 12, 24, 12);
+          pg.addColorStop(0, "rgba(226, 22, 126, 0.34)");
+          pg.addColorStop(1, "rgba(254, 96, 60, 0.34)");
+          lc.strokeStyle = pg;
+          lc.lineWidth = lerp(0.28, 0.05, lockPulse);
+          lc.globalAlpha = env * 0.85;
+          lc.stroke(MINIMAX_PATH_2D);
+          lc.restore();
+        }
+
+        // (B) 启用 100% 官方原版 MiniMax 双波硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-LOGO_CX, -LOGO_CY);
+        lc.clip(MINIMAX_PATH_2D);
+
+        const brandGrad = lc.createLinearGradient(0, 12, 24.04, 12);
+        brandGrad.addColorStop(0, MM_MAGENTA);
+        brandGrad.addColorStop(1, MM_CORAL);
+
+        let leftTip = null;
+        let rightTip = null;
+
+        // 1) 双波丝带无缝接力疾驰绘制：
+        //    左波 2.22s -> 2.86s 高速冲过中轴 -> 2.74s 断口跨隙接力点燃右波 -> 右波 2.74s -> 3.60s 丝滑收尾！
+        if (fullLockMix < 0.999) {
+          lc.lineCap = "round";
+          lc.lineJoin = "round";
+          lc.strokeStyle = brandGrad;
+
+          const pLeft = CURVE.leftWave(seg(t, 2.22, 2.88));
+          const pRight = CURVE.rightWave(seg(t, 2.74, 3.60));
+
+          // 笔宽 1.68（略大于官方线宽 1.30，且远小于相邻竖线间距 2.84，零串漏 100% 饱覆盖！）
+          leftTip = strokeWaveProgress(lc, LEFT_WAVE_LUT, pLeft, 1.68);
+          rightTip = strokeWaveProgress(lc, RIGHT_WAVE_LUT, pRight, 1.68);
+        }
+
+        // 2) 100% 官方原版无损纯正渐变锁合填充
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          lc.fillStyle = brandGrad;
+          lc.fill(MINIMAX_PATH_2D);
+          lc.restore();
+        }
+
+        // 3) 45° 冰白陶瓷玻璃高光横掠 (3.86s -> 4.78s)
+        const sheenP = CURVE.liftShift(seg(t, 3.86, 4.78));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-6, 30, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 6.0, sweepPos - 6.0, sweepPos + 6.0, sweepPos + 6.0);
+          sg.addColorStop(0, "rgba(255,255,255,0)");
+          sg.addColorStop(0.5, "rgba(255,255,255,0.58)");
+          sg.addColorStop(1, "rgba(255,255,255,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.85;
+          lc.fillStyle = sg;
+          lc.fillRect(0, 0, 24, 24);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 MINIMAX_PATH_2D 硬裁剪模具
+
+        // (C) 疾驰笔尖高能光珠 & 中轴断口瞬跃电弧火花 (2.22s -> 3.56s)
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-LOGO_CX, -LOGO_CY);
+
+        // 左波领跑亮珠
+        const pLeftNow = CURVE.leftWave(seg(t, 2.22, 2.88));
+        if (leftTip && pLeftNow > 0.01 && pLeftNow < 0.99) {
+          lc.save();
+          lc.globalAlpha = Math.sin(pLeftNow * Math.PI) * 0.92;
+          lc.fillStyle = "#ffffff";
+          lc.beginPath();
+          lc.arc(leftTip.x, leftTip.y, 0.44, 0, Math.PI * 2);
+          lc.fill();
+          lc.restore();
+        }
+
+        // 中轴断口 (12.045, 15.593) -> (12.045, 18.040) 瞬跃接力亮弧 (2.68s -> 2.98s)!
+        const relayEnv = Math.sin(seg(t, 2.68, 2.98) * Math.PI);
+        if (relayEnv > 0.01) {
+          lc.save();
+          lc.globalAlpha = relayEnv * 0.88;
+          lc.strokeStyle = MM_HOTPINK;
+          lc.lineWidth = 0.36 * relayEnv;
+          lc.lineCap = "round";
+          lc.beginPath();
+          lc.moveTo(12.045, 15.65);
+          lc.lineTo(12.045, 17.98);
+          lc.stroke();
+          // 断口向外荡出一圈极精致微脉冲小环
+          const rp = CURVE.billiardOut(seg(t, 2.70, 3.22));
+          if (rp > 0.01 && rp < 0.99) {
+            lc.globalAlpha = (1 - rp) * (1 - rp) * 0.55;
+            lc.strokeStyle = MM_HOTPINK;
+            lc.lineWidth = lerp(0.24, 0.05, rp);
+            lc.beginPath();
+            lc.arc(12.045, 16.82, lerp(0.6, 5.2, rp), 0, Math.PI * 2);
+            lc.stroke();
+          }
+          lc.restore();
+        }
+
+        // 右波领跑亮珠
+        const pRightNow = CURVE.rightWave(seg(t, 2.74, 3.60));
+        if (rightTip && pRightNow > 0.01 && pRightNow < 0.96) {
+          lc.save();
+          lc.globalAlpha = Math.sin(pRightNow * Math.PI) * 0.92;
+          lc.fillStyle = "#ffffff";
+          lc.beginPath();
+          lc.arc(rightTip.x, rightTip.y, 0.44, 0, Math.PI * 2);
+          lc.fill();
+          lc.restore();
+        }
+
+        lc.restore();
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 7. 完整单瞬时画面合成（Act 1 基线与9段频谱 -> Act 2 双波疾驰接力 -> Act 3 MINIMAX）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（品红-珊瑚橙基线 -> 9 频段频谱共振 -> 向左起笔汇流冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：MiniMax 双声波图标与下方官方定制粗体矢量 MINIMAX
+        if (t >= 2.18) {
+          const baseLogoSize = 264;
+
+          // 声波纵轴振幅从 0.72 随双波疾驰优雅舒展至 1.00，横轴保持稳健水平基准（绝不乱转圈！）
+          const ampP = CURVE.ampOpen(seg(t, 2.22, 3.68));
+          const scaleX = lerp(0.94, 1.0, ampP);
+          const scaleY = lerp(0.74, 1.0, ampP);
+
+          // 顺着右波丝滑长尾自然微抬 68px，无缝衔接到黄金上锚点
+          const liftP = CURVE.liftShift(seg(t, 3.84, 4.84));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 68;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.68;
+          c.save();
+          c.translate(logoX, logoY);
+          c.scale(scaleX, scaleY);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中 100% 官方原版全大写几何粗体矢量 "MINIMAX" 逐字破线浮起 (4.10s -> 5.14s)
+          if (t >= 4.10) {
+            // viewBox 高度 20 (y=2..22)，放大 3.45 倍 -> 实际全大写字母高 69px，总宽 380px，气势稳健！
+            const textScale = 3.45;
+            const textOriginX = W * 0.5 - TEXT_CENTER_X * textScale;
+            const textTopY = logoEndY + baseLogoSize * 0.5 + 34;
+
+            const clipTop = Math.max(textTopY - 12, logoY + baseLogoSize * 0.48 * scaleY + 10);
+            const clipBottom = textTopY + 24.5 * textScale;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 300, clipTop, 600, clipH);
+              c.clip();
+
+              for (let i = 0; i < MINIMAX_LETTER_2D.length; i++) {
+                const delay = i * 0.028; // 7 个字母 28ms 干脆节奏接力浮现
+                const cp = CURVE.wordReveal(seg(t, 4.12 + delay, 4.92 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = MM_INK;
+                  c.fill(MINIMAX_LETTER_2D[i], "evenodd");
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 8. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.05;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.72 && t <= 3.52) {
+          // 频谱压聚冲峰 + 双声波高速蛇形疾驰段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.72) / 1.80) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

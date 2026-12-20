@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>Claude Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        brushArc:     makeAECurve(28, 96),  // 暖陶灵思螺线凌空落笔：起步飘逸、入心极柔缓收笔
+        billiardOut:  makeAECurve(0, 100),  // 涟漪与星芒雏点轻弹弹出
+        dropIn:       makeAECurve(100, 0),  // 12星雏点向心螺旋加速坍缩冲峰（铁律二：峰速引爆Act 2！）
+        latePush:     makeAECurve(100, 33), // 聚能蓄势
+        rayPrimary:   makeAECurve(12, 100), // 第 1 浪 4 主轴星芒爆射
+        raySecondary: makeAECurve(24, 100), // 第 2/3 浪 8 射线有机协奏
+        sparkDrift:   makeAECurve(0, 100),  // 尖端流线型暖陶微梭飘散
+        gentleSpin:   makeAECurve(22, 100), // 承接坍缩初速 -> 优雅微旋长尾归正
+        spatialScale: makeAECurve(22, 100), // 承接峰速呼吸舒展
+        liftShift:    makeAECurve(58, 100), // 星芒优雅微抬让位
+        wordReveal:   makeAECurve(15, 100), // 下方人文衬线体 Claude 丝滑浮现
+        softSettle:   makeAECurve(60, 100), // 柔和锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. Anthropic / Claude 官方 Spark 100% 精确矢量路径与 12 条射线参数
+       * ========================================================================== */
+      const CLAUDE_SVG_D =
+        "M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 0 1 -.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z";
+
+      const CLAUDE_PATH_2D = new Path2D(CLAUDE_SVG_D);
+      const LOGO_CX = 12.0;
+      const LOGO_CY = 12.0;
+      const HUB_X = 0.164;
+      const HUB_Y = 0.359;
+
+      const TERRACOTTA = "#D97757";
+      const TERRACOTTA_BRIGHT = "#F2A784";
+      const TERRACOTTA_SOFT = "#E89B79";
+      const CHARCOAL = "#141413";
+
+      /**
+       * 官方 12 条有机星芒精确几何参数（Act 2 在 t = 2.26s 承接 Act 1 峰速坍缩瞬间爆射！）
+       */
+      const RAYS = [
+        { k: 0,  tx: -12.00, ty: -0.22, wave: 1, start: 2.295, dur: 0.72, w: 2.35 },
+        { k: 1,  tx: -10.17, ty: -6.78, wave: 2, start: 2.368, dur: 0.74, w: 2.45 },
+        { k: 2,  tx:  -5.72, ty:-11.87, wave: 1, start: 2.275, dur: 0.74, w: 2.45 },
+        { k: 3,  tx:   2.03, ty:-11.65, wave: 3, start: 2.415, dur: 0.74, w: 2.35 },
+        { k: 4,  tx:   8.08, ty: -9.31, wave: 2, start: 2.345, dur: 0.74, w: 2.55 },
+        { k: 5,  tx:  11.92, ty: -1.79, wave: 1, start: 2.312, dur: 0.72, w: 2.25 },
+        { k: 6,  tx:  11.92, ty:  2.92, wave: 3, start: 2.438, dur: 0.73, w: 2.25 },
+        { k: 7,  tx:   9.16, ty:  8.26, wave: 2, start: 2.390, dur: 0.74, w: 2.30 },
+        { k: 8,  tx:   6.45, ty:  9.96, wave: 3, start: 2.460, dur: 0.73, w: 2.25 },
+        { k: 9,  tx:  -0.62, ty: 12.00, wave: 1, start: 2.328, dur: 0.72, w: 2.35 },
+        { k: 10, tx:  -6.69, ty:  9.86, wave: 2, start: 2.405, dur: 0.73, w: 2.40 },
+        { k: 11, tx:  -9.49, ty:  6.25, wave: 3, start: 2.482, dur: 0.72, w: 2.35 },
+      ].map((r) => {
+        const dx = r.tx - HUB_X;
+        const dy = r.ty - HUB_Y;
+        const len = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        return { ...r, dx, dy, ux: dx / len, uy: dy / len, len, ang };
+      });
+
+      /* ============================================================================
+       * 3. 预计算 Act 1 暖陶灵思螺线轨迹 LUT（240 等弧长采样点）
+       *    从画布左下方凌空划入，盘旋 235° 极其优雅地收束于中心 (0, 0)！
+       * ========================================================================== */
+      function buildBrushSpiralLUT() {
+        const raw = [];
+        const N = 260;
+        const startAng = (145 * Math.PI) / 180;
+        const sweepAng = (238 * Math.PI) / 180; // 顺时针盘旋入心
+        const startR = 390;
+        for (let i = 0; i <= N; i++) {
+          const u = i / N;
+          // 半径呈丝滑幂次收敛，末尾笔锋自然温柔入心
+          const r = startR * Math.pow(1 - u, 1.48);
+          const a = startAng + sweepAng * Math.pow(u, 0.92);
+          raw.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+        }
+        const cum = [0];
+        for (let i = 1; i < raw.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+        }
+        const total = cum[cum.length - 1];
+        const SAMPLES = 240;
+        const lut = [];
+        let j = 0;
+        for (let i = 0; i <= SAMPLES; i++) {
+          const target = (i / SAMPLES) * total;
+          while (j < cum.length - 2 && cum[j + 1] < target) j++;
+          const segLen = cum[j + 1] - cum[j] || 1;
+          const local = (target - cum[j]) / segLen;
+          lut.push({
+            x: lerp(raw[j].x, raw[j + 1].x, local),
+            y: lerp(raw[j].y, raw[j + 1].y, local),
+          });
+        }
+        return lut;
+      }
+      const SPIRAL_LUT = buildBrushSpiralLUT();
+
+      /* ============================================================================
+       * 4. 1920x1080 画布与 16 子帧物理亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 5. ACT 1 — 序幕：暖陶灵思螺线凌空落笔 -> 思维涟漪与 12 星芒雏点 -> 向心聚能冲峰
+       *    时间段：0.00s -> 2.38s（在 2.26s 峰速坍缩瞬间引爆 Act 2！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.48) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 1.24s): 暖陶流光螺线凌空一笔划入中心落笔凝核 ---
+        if (t >= 0.08 && t <= 1.38) {
+          const headP = CURVE.brushArc(seg(t, 0.08, 1.08));
+          const tailP = CURVE.brushArc(seg(t, 0.24, 1.24));
+          const fadeOut = 1 - CURVE.softSettle(seg(t, 1.06, 1.32));
+
+          const iEnd = Math.min(SPIRAL_LUT.length - 1, Math.floor(headP * (SPIRAL_LUT.length - 1)));
+          const iStart = Math.max(0, Math.min(iEnd, Math.floor(tailP * (SPIRAL_LUT.length - 1))));
+
+          if (iEnd > iStart && fadeOut > 0.01) {
+            c.save();
+            c.lineCap = "round";
+            c.lineJoin = "round";
+            const span = iEnd - iStart;
+            // 变宽丝绸书法笔触：尾部极细渐隐，前端丰润如蘸墨暖陶笔尖
+            for (let i = iStart; i < iEnd; i += 2) {
+              const f = (i - iStart) / Math.max(1, span); // 0=尾, 1=头
+              const a = SPIRAL_LUT[i];
+              const b = SPIRAL_LUT[Math.min(iEnd, i + 2)];
+              const w = lerp(1.5, 16.5, Math.pow(f, 0.78)) * (0.4 + 0.6 * fadeOut);
+              c.globalAlpha = Math.pow(f, 1.15) * 0.94 * fadeOut;
+              c.strokeStyle = f > 0.78 ? TERRACOTTA : TERRACOTTA_SOFT;
+              c.lineWidth = w;
+              c.beginPath();
+              c.moveTo(a.x, a.y);
+              c.lineTo(b.x, b.y);
+              c.stroke();
+            }
+
+            // 笔尖温润亮核
+            const tip = SPIRAL_LUT[iEnd];
+            c.globalAlpha = fadeOut;
+            c.fillStyle = TERRACOTTA;
+            c.beginPath();
+            c.arc(tip.x, tip.y, lerp(7, 13, headP), 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+          }
+        }
+
+        // --- Beat 1B (0.98s -> 2.38s): 落笔凝核 + 思维涟漪 + 12 颗官方方位星芒雏点向心坍缩冲峰 ---
+        if (t >= 0.96 && t <= 2.42) {
+          const handoffFade = 1 - CURVE.billiardOut(seg(t, 2.24, 2.40));
+
+          // 1. 落笔瞬间向白纸空间荡出两圈极雅致暖陶思维涟漪 (1.00s -> 1.98s)
+          for (let ring = 0; ring < 2; ring++) {
+            const rp = CURVE.billiardOut(seg(t, 1.00 + ring * 0.22, 1.88 + ring * 0.22));
+            if (rp > 0.005 && rp < 0.995) {
+              const rRad = lerp(22, 205 + ring * 55, rp);
+              const rAlpha = (1 - rp) * (1 - rp) * (0.30 - ring * 0.08) * handoffFade;
+              c.save();
+              c.globalAlpha = rAlpha;
+              c.strokeStyle = TERRACOTTA;
+              c.lineWidth = lerp(2.2, 0.6, rp);
+              c.beginPath();
+              c.arc(0, 0, rRad, 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+          }
+
+          // 2. 中心温润暖陶星核（落笔显现 -> 呼吸聚能 -> 2.26s 交棒给 Act 2）
+          const corePop = CURVE.billiardOut(seg(t, 0.98, 1.32));
+          const coreCharge = CURVE.latePush(seg(t, 1.62, 2.26));
+          if (corePop > 0.01 && handoffFade > 0.01) {
+            const rCore = lerp(8, 26, corePop) - 6 * coreCharge;
+            c.save();
+            c.globalAlpha = clamp01(corePop * 1.5) * handoffFade;
+            c.fillStyle = TERRACOTTA;
+            c.beginPath();
+            c.arc(0, 0, Math.max(4, rCore), 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+          }
+
+          // 3. 12 颗星芒雏点（精确对应官方 12 条射线方位！）
+          //    先轻盈向外浮现铺开 (1.06s -> 1.66s) -> 再走 AE(100/0) 落体加速顺时针螺旋向心坍缩冲峰 (1.66s -> 2.26s)!
+          if (t >= 1.04 && handoffFade > 0.01) {
+            const collapseP = CURVE.dropIn(seg(t, 1.66, 2.26));
+            const gentleRot =
+              lerp((-95 * Math.PI) / 180, (-72 * Math.PI) / 180, CURVE.softSettle(seg(t, 1.06, 1.68))) +
+              lerp(0, (24 * Math.PI) / 180, collapseP); // 顺时针微旋加速直连 Act 2 的 -54° 起始旋角！
+
+            c.save();
+            c.lineCap = "round";
+
+            for (let i = 0; i < RAYS.length; i++) {
+              const ray = RAYS[i];
+              const delay = i * 0.018;
+              const bloomP = CURVE.billiardOut(seg(t, 1.06 + delay, 1.62 + delay));
+              if (bloomP <= 0.005) continue;
+
+              // 按官方每条射线独有的相对长度比例铺开，提前埋下非对称人文美感伏笔！
+              const baseDist = (ray.len / 12.2) * 148;
+              const dist = lerp(24, baseDist, bloomP) * (1 - collapseP) + 14 * collapseP;
+              const ang = ray.ang + gentleRot;
+              const px = Math.cos(ang) * dist;
+              const py = Math.sin(ang) * dist;
+
+              // 极细径向思维牵引细丝（在向外展开与向心聚能时隐约拉出暖陶丝光）
+              const tetherAlpha = Math.sin(clamp01((t - 1.08) / 1.16) * Math.PI) * 0.22 * handoffFade;
+              if (tetherAlpha > 0.008 && dist > 20) {
+                c.save();
+                c.globalAlpha = tetherAlpha;
+                c.strokeStyle = TERRACOTTA;
+                c.lineWidth = 1.15;
+                c.beginPath();
+                c.moveTo(Math.cos(ang) * 20, Math.sin(ang) * 20);
+                c.lineTo(px, py);
+                c.stroke();
+                c.restore();
+              }
+
+              // 向心坍缩加速时，每颗雏点拉长成直刺核心的暖陶星火光梭！
+              const streakLen = lerp(0, 44, collapseP);
+              const dotR = lerp(2.5, ray.wave === 1 ? 8.2 : 6.0, bloomP) * lerp(1, 0.78, collapseP);
+              c.save();
+              c.globalAlpha = clamp01(bloomP * 1.6) * handoffFade;
+              if (streakLen > 2) {
+                const bx = Math.cos(ang) * (dist + streakLen);
+                const by = Math.sin(ang) * (dist + streakLen);
+                const g = c.createLinearGradient(px, py, bx, by);
+                g.addColorStop(0, TERRACOTTA);
+                g.addColorStop(1, "rgba(217, 119, 87, 0)");
+                c.strokeStyle = g;
+                c.lineWidth = dotR * 1.45;
+                c.beginPath();
+                c.moveTo(px, py);
+                c.lineTo(bx, by);
+                c.stroke();
+              }
+              c.fillStyle = ray.wave === 1 ? TERRACOTTA : TERRACOTTA_BRIGHT;
+              c.beginPath();
+              c.arc(px, py, dotR, 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 6. ACT 2 — 高潮本体：峰速引爆 12 条官方有机星芒三浪齐发 -> 尖端星梭 -> 官方无损锁合
+       *    严格锁死在 t = 2.24s 承接 Act 1 坍缩最高速！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.20) return;
+
+        const unit = (bw * 0.66) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.42, 3.64));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 峰速引爆暖陶秩序细环 (2.24s -> 3.08s)
+        const waveP = CURVE.billiardOut(seg(t, 2.24, 3.08));
+        if (waveP > 0.001 && waveP < 0.999) {
+          lc.save();
+          lc.scale(unit, unit);
+          const waveR = lerp(1.8, 15.6, waveP);
+          lc.globalAlpha = (1 - waveP) * (1 - waveP) * 0.40;
+          lc.strokeStyle = TERRACOTTA;
+          lc.lineWidth = lerp(0.30, 0.05, waveP);
+          lc.beginPath();
+          lc.arc(HUB_X, HUB_Y, waveR, 0, Math.PI * 2);
+          lc.stroke();
+          lc.restore();
+        }
+
+        // (B) 启用官方原版 100% 精确 Claude Spark 硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-LOGO_CX, -LOGO_CY);
+        lc.clip(CLAUDE_PATH_2D);
+        lc.translate(LOGO_CX, LOGO_CY);
+
+        // 1) 核心星核严控在安全波谷内切半径 2.45 内，杜绝未绽放射线冒毛刺
+        if (t >= 2.22 && fullLockMix < 0.999) {
+          const hubP = CURVE.billiardOut(seg(t, 2.24, 2.58));
+          const hubFillP = CURVE.softSettle(seg(t, 2.60, 3.24));
+          const hubR = lerp(0.6, 2.45, hubP) + lerp(0, 2.0, hubFillP);
+          lc.fillStyle = TERRACOTTA;
+          lc.beginPath();
+          lc.arc(HUB_X, HUB_Y, hubR, 0, Math.PI * 2);
+          lc.fill();
+
+          // 2) 12 条官方有机射线 3 浪黄金错峰高速绽放
+          lc.lineCap = "round";
+          for (let i = 0; i < RAYS.length; i++) {
+            const ray = RAYS[i];
+            const curveFn = ray.wave === 1 ? CURVE.rayPrimary : CURVE.raySecondary;
+            const p = curveFn(seg(t, ray.start, ray.start + ray.dur));
+            if (p <= 0.002) continue;
+
+            const curLen = lerp(1.0, ray.len + 0.95, p);
+            const ex = HUB_X + ray.ux * curLen;
+            const ey = HUB_Y + ray.uy * curLen;
+
+            const heat = (1 - p) * 0.75;
+            if (heat > 0.04) {
+              const g = lc.createLinearGradient(HUB_X, HUB_Y, ex, ey);
+              g.addColorStop(0, TERRACOTTA);
+              g.addColorStop(0.72, TERRACOTTA);
+              g.addColorStop(1, TERRACOTTA_BRIGHT);
+              lc.strokeStyle = g;
+            } else {
+              lc.strokeStyle = TERRACOTTA;
+            }
+
+            lc.lineWidth = ray.w * lerp(0.62, 1.04, clamp01(p * 1.35));
+            lc.beginPath();
+            lc.moveTo(HUB_X + ray.ux * 0.8, HUB_Y + ray.uy * 0.8);
+            lc.lineTo(ex, ey);
+            lc.stroke();
+          }
+        }
+
+        // 3) 100% 官方原版无损纯色锁合填充
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.fillStyle = TERRACOTTA;
+          lc.fill(CLAUDE_PATH_2D);
+          lc.restore();
+        }
+
+        // 4) 45° 温润陶瓷暖白高光斜掠 (3.88s -> 4.78s)
+        const sheenP = CURVE.liftShift(seg(t, 3.88, 4.78));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-18, 18, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 5.8, sweepPos - 5.8, sweepPos + 5.8, sweepPos + 5.8);
+          sg.addColorStop(0, "rgba(255,250,245,0)");
+          sg.addColorStop(0.5, "rgba(255,250,245,0.50)");
+          sg.addColorStop(1, "rgba(255,250,245,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.80;
+          lc.fillStyle = sg;
+          lc.fillRect(-15, -15, 30, 30);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 CLAUDE_PATH_2D 硬裁剪模具
+
+        // (C) 尖端顺动量逸出的极细流线型思想火花微梭 (2.42s -> 3.68s)
+        if (t >= 2.40 && t <= 3.72) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.lineCap = "round";
+          for (let i = 0; i < RAYS.length; i++) {
+            const ray = RAYS[i];
+            const sparkT0 = ray.start + ray.dur * 0.34;
+            const sp = CURVE.sparkDrift(seg(t, sparkT0, sparkT0 + 0.50));
+            if (sp > 0.005 && sp < 0.995) {
+              const headDist = ray.len + lerp(0.35, 2.90, sp);
+              const streakLen = lerp(1.35, 0.12, sp);
+              const tailDist = Math.max(ray.len + 0.15, headDist - streakLen);
+              const sAlpha = Math.sin(sp * Math.PI) * (1 - sp * 0.72) * 0.72;
+              if (sAlpha > 0.01 && headDist > tailDist) {
+                lc.save();
+                lc.globalAlpha = sAlpha;
+                lc.strokeStyle = ray.wave === 1 ? TERRACOTTA : TERRACOTTA_BRIGHT;
+                lc.lineWidth = lerp(0.42, 0.12, sp);
+                lc.beginPath();
+                lc.moveTo(HUB_X + ray.ux * tailDist, HUB_Y + ray.uy * tailDist);
+                lc.lineTo(HUB_X + ray.ux * headDist, HUB_Y + ray.uy * headDist);
+                lc.stroke();
+                lc.restore();
+              }
+            }
+          }
+          lc.restore();
+        }
+
+        // (D) 锁合瞬间极淡暖陶外轮廓呼吸微脉冲 (3.44s -> 3.96s)
+        const lockPulse = seg(t, 3.44, 3.96);
+        if (lockPulse > 0 && lockPulse < 1) {
+          const env = Math.sin(Math.pow(lockPulse, 0.55) * Math.PI);
+          const exp = 1 + 0.032 * CURVE.billiardOut(lockPulse);
+          lc.save();
+          lc.scale(unit * exp, unit * exp);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.strokeStyle = "rgba(217, 119, 87, 0.30)";
+          lc.lineWidth = lerp(0.24, 0.05, lockPulse);
+          lc.globalAlpha = env * 0.82;
+          lc.stroke(CLAUDE_PATH_2D);
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 7. 完整单瞬时画面合成（Act 1 落笔聚能 -> Act 2 星芒绽放 -> Act 3 微抬 & Claude）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（暖陶灵思螺线落笔 -> 思维涟漪与 12 星雏点 -> 螺旋坍缩冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：Claude 星芒与下方人文衬线体 Claude
+        if (t >= 2.20) {
+          const baseLogoSize = 264;
+          const fontSize = 96;
+          const verticalGap = 48;
+
+          // 精准承接 Act 1 末尾 -48° 顺时针角动量 -> 极其绵长丝滑归正至 0°！
+          const spinP = CURVE.gentleSpin(seg(t, 2.24, 4.38));
+          const rotRad = lerp((-54 * Math.PI) / 180, 0, spinP);
+
+          const scaleP = CURVE.spatialScale(seg(t, 2.24, 3.88));
+          const scale = lerp(0.58, 1.0, scaleP);
+
+          const liftP = CURVE.liftShift(seg(t, 3.92, 4.88));
+          const logoX = W * 0.5;
+          const logoStartY = H * 0.5;
+          const logoEndY = H * 0.5 - 70;
+          const logoY = lerp(logoStartY, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.66;
+          c.save();
+          c.translate(logoX, logoY);
+          c.rotate(rotRad);
+          c.scale(scale, scale);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 正下方居中优雅人文衬线体 "Claude" 破线浮现 (4.16s -> 5.12s)，之后 0.88s 稳健定格！
+          if (t >= 4.16) {
+            const wordText = "Claude";
+            const chars = Array.from(wordText);
+            c.font = `600 ${fontSize}px "Sitka Display Semibold", "Sitka Display", Georgia, "Palatino Linotype", serif`;
+            const letterSpacing = -fontSize * 0.012;
+            const charWidths = chars.map((ch) => c.measureText(ch).width);
+            const wordWidth =
+              charWidths.reduce((a, b) => a + b, 0) + (chars.length - 1) * letterSpacing;
+
+            const startX = W * 0.5 - wordWidth * 0.5;
+            const textTopY = logoEndY + baseLogoSize * 0.5 + verticalGap;
+            const textBaselineY = textTopY + fontSize * 0.78;
+
+            const clipTop = Math.max(textTopY - 14, logoY + baseLogoSize * 0.5 * scale + 12);
+            const clipBottom = textBaselineY + fontSize * 0.26;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(startX - 40, clipTop, wordWidth + 80, clipH);
+              c.clip();
+
+              c.fillStyle = CHARCOAL;
+              c.textBaseline = "alphabetic";
+
+              let cursorX = startX;
+              for (let i = 0; i < chars.length; i++) {
+                const delay = i * 0.032;
+                const cp = CURVE.wordReveal(seg(t, 4.18 + delay, 4.98 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.fillText(chars[i], cursorX, textBaselineY + riseY);
+                  c.restore();
+                }
+                cursorX += charWidths[i] + letterSpacing;
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 8. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.05;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t < 1.12) {
+          // 暖陶灵思螺线凌空落笔阶段：丝滑柔美 180° 运笔拖影
+          shutterFrac = 0.52;
+        } else if (t >= 1.75 && t <= 3.45) {
+          // 向心坍缩冲峰 + 12 射线星芒爆射阶段：饱满 180°~220° 电影动态模糊
+          const peak = Math.sin(clamp01((t - 1.75) / 1.70) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

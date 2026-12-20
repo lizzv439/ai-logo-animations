@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>ByteDance Seed Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        prismOut:    makeAECurve(0, 100),   // 光种萌发、四色棱镜光谱色散展开
+        chargePeak:  makeAECurve(88, 0),    // 四道棱柱反相蓄势冲峰（铁律二：峰速引爆 Act 2！）
+        barExtrude:  makeAECurve(14, 100),  // 3D 透视斜切棱柱高速拔升与空间翻转定格
+        barTail:     makeAECurve(18, 100),  // 第四主柱恢弘收束
+        liftShift:   makeAECurve(58, 100),  // Logo 优雅上抬让位 & 晶棱扫光
+        wordReveal:  makeAECurve(15, 100),  // 官方 ByteDance Seed 逐字涟漪破线浮起
+        softSettle:  makeAECurve(60, 100),  // 柔和无损锁定融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. ByteDance Seed 100% 官方四色 3D 透视斜切棱柱精确几何 (viewBox="0 0 24 24")
+       *    经 seed.bytedance.com 官方图标与 HuggingFace ByteDance-Seed 实测核验：
+       *    Bar 1: #325AB4 (深钴蓝)  x:[1.00..4.76]   左高右低 +13.75° 透视面
+       *    Bar 2: #3C8CFF (电光蓝)  x:[7.00..10.76]  下沉短柱 +13.75° 透视面
+       *    Bar 3: #00C8D2 (活青色)  x:[13.24..17.00] 凌空短柱 -13.75° 反向透视面！
+       *    Bar 4: #78E6DC (薄荷青)  x:[19.24..23.00] 最高主柱 +13.75° 透视面
+       * ========================================================================== */
+      const BARS = [
+        {
+          id: 0,
+          color: "#325AB4",
+          highlight: "#5C85DC",
+          x0: 1.00, x1: 4.76,
+          yTL: 4.00, yTR: 4.92, yBR: 20.08, yBL: 21.01,
+          cx: 2.88, cy: 12.50,
+          dirY: +1,       // 自下向上拔升
+          startT: 2.22,
+          dur: 0.84,
+          travelY: 11.5,
+        },
+        {
+          id: 1,
+          color: "#3C8CFF",
+          highlight: "#7AB4FF",
+          x0: 7.00, x1: 10.76,
+          yTL: 11.56, yTR: 12.48, yBR: 20.58, yBL: 21.52,
+          cx: 8.88, cy: 16.54,
+          dirY: -1,       // 自上向下反向切落（错位律动！）
+          startT: 2.34,
+          dur: 0.84,
+          travelY: -10.5,
+        },
+        {
+          id: 2,
+          color: "#00C8D2",
+          highlight: "#56E8EE",
+          x0: 13.24, x1: 17.00,
+          yTL: 10.01, yTR: 9.10, yBR: 19.04, yBL: 18.14,
+          cx: 15.12, cy: 14.07,
+          dirY: +1,       // 自下向上反向透视旋出
+          startT: 2.46,
+          dur: 0.84,
+          travelY: 10.5,
+        },
+        {
+          id: 3,
+          color: "#78E6DC",
+          highlight: "#B6F7F0",
+          x0: 19.24, x1: 23.00,
+          yTL: 3.00, yTR: 3.93, yBR: 21.06, yBL: 22.00,
+          cx: 21.12, cy: 12.50,
+          dirY: -1,       // 最高薄荷主柱上下舒展定音
+          startT: 2.58,
+          dur: 0.90,
+          travelY: -11.5,
+        },
+      ];
+
+      function makeBarPath(b) {
+        const p = new Path2D();
+        p.moveTo(b.x0, b.yTL);
+        p.lineTo(b.x1, b.yTR);
+        p.lineTo(b.x1, b.yBR);
+        p.lineTo(b.x0, b.yBL);
+        p.closePath();
+        return p;
+      }
+      const BAR_PATHS = BARS.map(makeBarPath);
+      const FULL_SEED_PATH = (() => {
+        const p = new Path2D();
+        for (const b of BARS) {
+          p.moveTo(b.x0, b.yTL);
+          p.lineTo(b.x1, b.yTR);
+          p.lineTo(b.x1, b.yBR);
+          p.lineTo(b.x0, b.yBL);
+          p.closePath();
+        }
+        return p;
+      })();
+
+      const LOGO_CX = 12.0;
+      const LOGO_CY = 12.5; // 精确纵轴视觉中心 (3.00 + 22.00) / 2 = 12.50
+      const SEED_INK = "#1E1F24"; // 官方 seed.bytedance.com 字标深炭黑
+      const PRISM_GUIDE = "#D4E4F7";
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. ACT 1 — 序幕：智能光种萌发 -> 13.75° 透视平面展开 -> 四色光棱光谱色散 -> 错相聚能冲峰
+       *    时间段：0.00s -> 2.48s（在 2.22s 峰速错相引爆 Act 2 四棱柱 3D 拔升！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.75) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const baseLogoSize = 252;
+        const unit = baseLogoSize / 24; // 10.5px per SVG unit
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 1.18s): 光种核心（菱形水滴光核）自下方优雅萌发升起 + 13.75° 透视空间基准轴 ---
+        if (t >= 0.08 && t <= 2.46) {
+          const sproutP = CURVE.prismOut(seg(t, 0.08, 0.84));
+          const splitFade = 1 - CURVE.prismOut(seg(t, 0.94, 1.32));
+
+          // 1) 13.75° 双向透视空间微弱参考轴线（精确呼应官方棱柱 ±13.75° 透视斜切面！）
+          const axisDraw = CURVE.prismOut(seg(t, 0.36, 1.08));
+          const axisFade = 1 - CURVE.softSettle(seg(t, 2.02, 2.46));
+          if (axisDraw > 0.005 && axisFade > 0.005) {
+            const halfW = 198 * axisDraw;
+            const slopeY = halfW * 0.2447; // tan(13.75°) = 0.2447!
+            c.save();
+            c.globalAlpha = 0.78 * axisFade;
+            const ag = c.createLinearGradient(-halfW, 0, halfW, 0);
+            ag.addColorStop(0, "rgba(212, 228, 247, 0)");
+            ag.addColorStop(0.2, PRISM_GUIDE);
+            ag.addColorStop(0.8, PRISM_GUIDE);
+            ag.addColorStop(1, "rgba(212, 228, 247, 0)");
+            c.strokeStyle = ag;
+            c.lineWidth = 1.5;
+
+            // 顶边与底边两条 ±13.75° 透视辅助线
+            const topY = (4.2 - LOGO_CY) * unit;
+            const botY = (20.8 - LOGO_CY) * unit;
+            c.beginPath();
+            c.moveTo(-halfW, topY - slopeY * 0.45);
+            c.lineTo( halfW, topY + slopeY * 0.45);
+            c.moveTo(-halfW, botY + slopeY * 0.45);
+            c.lineTo( halfW, botY - slopeY * 0.45);
+            c.stroke();
+
+            // 4 个精确对应官方四柱 x 中心的垂直隐性微刻度点
+            const dotA = clamp01(axisDraw * 1.4) * axisFade * 0.65;
+            for (const b of BARS) {
+              const bx = (b.cx - LOGO_CX) * unit;
+              c.fillStyle = b.color;
+              c.globalAlpha = dotA;
+              c.beginPath();
+              c.arc(bx, 0, 2.4, 0, Math.PI * 2);
+              c.fill();
+            }
+            c.restore();
+          }
+
+          // 2) 中央萌发光种核（0.08s -> 1.26s）与双色清澈呼吸环
+          if (splitFade > 0.005) {
+            const seedY = lerp(84, 0, sproutP);
+            const seedR = lerp(4, 15, sproutP) * lerp(1, 0.35, 1 - splitFade);
+
+            // 萌发扩散的青蓝光晕环 (0.44s -> 1.28s)
+            const ringP = CURVE.prismOut(seg(t, 0.44, 1.28));
+            if (ringP > 0.005 && ringP < 0.995) {
+              c.save();
+              c.globalAlpha = Math.sin(Math.pow(ringP, 0.55) * Math.PI) * 0.52;
+              const rg = c.createLinearGradient(-120, 0, 120, 0);
+              rg.addColorStop(0, "#325AB4");
+              rg.addColorStop(0.5, "#00C8D2");
+              rg.addColorStop(1, "#78E6DC");
+              c.strokeStyle = rg;
+              c.lineWidth = lerp(2.8, 0.8, ringP);
+              c.beginPath();
+              c.arc(0, 0, lerp(16, 134, ringP), 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+
+            // 竖直晶钻形“光种”核心（上尖下圆，象征 Seed 萌芽！）
+            c.save();
+            c.globalAlpha = clamp01(sproutP * 2.2) * splitFade;
+            const sg = c.createLinearGradient(0, seedY - seedR * 1.5, 0, seedY + seedR * 1.2);
+            sg.addColorStop(0, "#78E6DC");
+            sg.addColorStop(0.45, "#00C8D2");
+            sg.addColorStop(1, "#325AB4");
+            c.fillStyle = sg;
+            c.beginPath();
+            c.moveTo(0, seedY - seedR * 1.55);
+            c.quadraticCurveTo(seedR * 1.05, seedY - seedR * 0.1, 0, seedY + seedR * 1.25);
+            c.quadraticCurveTo(-seedR * 1.05, seedY - seedR * 0.1, 0, seedY - seedR * 1.55);
+            c.closePath();
+            c.fill();
+            c.restore();
+          }
+        }
+
+        // --- Beat 1B (0.94s -> 2.70s): 光种色散为四道对应精确 x 坐标的立体光棱 -> 错相俯冲/仰冲蓄势冲峰 (AE 88/0)! ---
+        if (t >= 0.94 && t <= 2.70) {
+          const disperseP = CURVE.prismOut(seg(t, 0.94, 1.56));
+
+          for (let i = 0; i < BARS.length; i++) {
+            const b = BARS[i];
+            // 每道光棱与 Act 2 自身起飞时刻 (b.startT) 严丝合缝交接！
+            const chargeT0 = 1.54 + i * 0.09;
+            const chargeT1 = b.startT + 0.02;
+            const chargeP = CURVE.chargePeak(seg(t, chargeT0, chargeT1));
+            const handoffFade = 1 - CURVE.prismOut(seg(t, b.startT - 0.01, b.startT + 0.12));
+
+            if (disperseP <= 0.005 || handoffFade <= 0.005) continue;
+
+            const targetX = (b.cx - LOGO_CX) * unit;
+            const x = lerp(0, targetX, disperseP);
+
+            // 连续同向动势（铁律二：零折返！）：
+            // 色散展开期各柱先优雅落位至各自反向起跑高度 (restY + travelY*1.65)，
+            // 随后沿同一运动方向 AE(88/0) 加速冲向 Act 2 入口 (restY + travelY*1.00)，峰速无缝交接！
+            const restY = (b.cy - LOGO_CY) * unit;
+            const stageY = restY + b.travelY * unit * 1.68;
+            const entryY = restY + b.travelY * unit * 1.00;
+            const waveOffset = Math.sin(t * 5.0 + i * 1.25) * 8 * disperseP * (1 - chargeP);
+            const dispersedY = lerp(0, stageY, disperseP) + waveOffset;
+            const y = lerp(dispersedY, entryY, chargeP);
+
+            // 尺寸在冲峰末端严丝合缝对齐 Act 2 初始 (sx=0.45, sy=0.62) 零跳变！
+            const targetHalfW = (b.x1 - b.x0) * 0.5 * unit * 0.45;
+            const targetHalfH = ((b.yBL - b.yTL) + (b.yBR - b.yTR)) * 0.25 * unit * 0.62;
+            const halfW = lerp(3.2, targetHalfW, clamp01(disperseP * 0.75 + chargeP * 0.25));
+            const halfH = lerp(16, targetHalfH, clamp01(disperseP * 0.65 + chargeP * 0.35));
+            // 精确匹配该柱 ±13.75° 的 3D 透视斜切差！
+            const slant = (b.id === 2 ? -1 : 1) * halfW * 0.2447;
+
+            c.save();
+            c.globalAlpha = clamp01(disperseP * 2.2) * handoffFade;
+
+            // 冲峰段拖出严格匹配 ±13.75° 透视斜切的本色流光拖尾（位于运动正后方！）
+            if (chargeP > 0.04) {
+              const tailDir = Math.sign(b.travelY); // 运动朝向 restY，故后方拖尾方向与 travelY 同号！
+              const tailLen = 88 * chargeP;
+              const yStart = y + tailDir * halfH;
+              const yEnd = yStart + tailDir * tailLen;
+              const tg = c.createLinearGradient(x, yStart, x, yEnd);
+              tg.addColorStop(0, b.color);
+              tg.addColorStop(1, "rgba(255,255,255,0)");
+              c.save();
+              c.globalAlpha = 0.42 * chargeP * handoffFade;
+              c.fillStyle = tg;
+              const edgeSlant = tailDir > 0 ? slant : -slant;
+              c.beginPath();
+              c.moveTo(x - halfW, yStart + edgeSlant);
+              c.lineTo(x + halfW, yStart - edgeSlant);
+              c.lineTo(x + halfW * 0.72, yEnd - edgeSlant * 0.72);
+              c.lineTo(x - halfW * 0.72, yEnd + edgeSlant * 0.72);
+              c.closePath();
+              c.fill();
+              c.restore();
+            }
+
+            // 绘制斜切 3D 光棱雏形
+            c.fillStyle = b.color;
+            c.beginPath();
+            c.moveTo(x - halfW, y - halfH - slant);
+            c.lineTo(x + halfW, y - halfH + slant);
+            c.lineTo(x + halfW, y + halfH - slant);
+            c.lineTo(x - halfW, y + halfH + slant);
+            c.closePath();
+            c.fill();
+            c.restore();
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 2 — 高潮本体：四色 3D 透视棱柱错相高速拔升 + 3D 宽度翻展 + 折射晶浪 + 45° 高光
+       *    100% 原始官方 4 透视斜切多边形，零畸变、绝对锐利建筑边缘！
+       * ========================================================================== */
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.18) return;
+
+        const unit = (bw * 0.42) / 24; // 16.8px/unit，离屏半宽 28.57 单位，运动余量充沛零裁切！
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.44, 3.68));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 四色棱柱独立错相 3D 拔升与透视翻展 (2.22s -> 3.48s)
+        if (fullLockMix < 0.999) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+
+          for (let i = 0; i < BARS.length; i++) {
+            const b = BARS[i];
+            const curveFn = i === 3 ? CURVE.barTail : CURVE.barExtrude;
+            const p = curveFn(seg(t, b.startT, b.startT + b.dur));
+            if (p <= 0.001) continue;
+
+            const dy = lerp(b.travelY, 0, p);
+            // 3D 空间棱面旋转翻展感：横宽由 0.45 舒展至 1.00，纵高由 0.62 延展至 1.00！
+            const sx = lerp(0.45, 1.0, clamp01(p * 1.45));
+            const sy = lerp(0.62, 1.0, p);
+            const alpha = clamp01(p * 3.8);
+
+            lc.save();
+            lc.globalAlpha = alpha;
+            lc.translate(b.cx, b.cy + dy);
+            lc.scale(sx, sy);
+            lc.translate(-b.cx, -b.cy);
+
+            // 高速切入期伴随极淡本色立体渐变，收尾自然锁定为 100% 纯正官方品牌色
+            const heat = (1 - p) * 0.8;
+            if (heat > 0.04) {
+              const g = lc.createLinearGradient(b.x0, b.yTL, b.x1, b.yBR);
+              g.addColorStop(0, b.highlight);
+              g.addColorStop(0.55, b.color);
+              g.addColorStop(1, b.color);
+              lc.fillStyle = g;
+            } else {
+              lc.fillStyle = b.color;
+            }
+            lc.fill(BAR_PATHS[i]);
+            lc.restore();
+          }
+          lc.restore();
+        }
+
+        // (B) 100% 官方原版无损四色棱柱锁合填充 + 横向折射晶浪 + 45° 玻璃高光
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.scale(unit, unit);
+          lc.translate(-LOGO_CX, -LOGO_CY);
+          lc.globalAlpha = fullLockMix;
+
+          for (let i = 0; i < BARS.length; i++) {
+            lc.fillStyle = BARS[i].color;
+            lc.fill(BAR_PATHS[i]);
+          }
+
+          // 1) 四柱落位瞬间自左向右横掠的清澈水晶折射光带 (3.34s -> 3.96s)
+          const refrP = CURVE.prismOut(seg(t, 3.34, 3.96));
+          if (refrP > 0.005 && refrP < 0.995) {
+            lc.save();
+            lc.clip(FULL_SEED_PATH);
+            const rx = lerp(-4, 28, refrP);
+            const rg = lc.createLinearGradient(rx - 4.2, 12, rx + 4.2, 12);
+            rg.addColorStop(0, "rgba(255,255,255,0)");
+            rg.addColorStop(0.5, "rgba(255,255,255,0.52)");
+            rg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(refrP * Math.PI) * 0.85;
+            lc.fillStyle = rg;
+            lc.fillRect(0, 0, 24, 24);
+            lc.restore();
+          }
+
+          // 2) 45° 丝滑琉璃高光斜掠 (3.82s -> 4.74s)
+          const sheenP = CURVE.liftShift(seg(t, 3.82, 4.74));
+          if (sheenP > 0.001 && sheenP < 0.999) {
+            lc.save();
+            lc.clip(FULL_SEED_PATH);
+            const sweepPos = lerp(-5, 29, sheenP);
+            const sg = lc.createLinearGradient(sweepPos - 5.5, sweepPos - 5.5, sweepPos + 5.5, sweepPos + 5.5);
+            sg.addColorStop(0, "rgba(255,255,255,0)");
+            sg.addColorStop(0.5, "rgba(255,255,255,0.56)");
+            sg.addColorStop(1, "rgba(255,255,255,0)");
+            lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.85;
+            lc.fillStyle = sg;
+            lc.fillRect(0, 0, 24, 24);
+            lc.restore();
+          }
+
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 6. 完整单瞬时画面合成（Act 1 光种色散 -> Act 2 四棱柱3D拔升 -> Act 3 ByteDance Seed）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（光种萌发 -> 13.75° 透视轴线 -> 四色光棱色散冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：官方四色 3D 棱柱与正下方官方几何无衬线 "ByteDance Seed"
+        if (t >= 2.18) {
+          const baseLogoSize = 252;
+          const unit = baseLogoSize / 24;
+
+          // 顺着折射光带自然优雅上抬 64px，无缝抵达黄金上锚点
+          const liftP = CURVE.liftShift(seg(t, 3.84, 4.82));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 64;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.42;
+          c.save();
+          c.translate(logoX, logoY);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中官方几何无衬线 "ByteDance Seed" 逐字涟漪破线浮起 (4.10s -> 5.10s)
+          if (t >= 4.08) {
+            const wordText = "ByteDance Seed";
+            const chars = Array.from(wordText);
+            const fontSize = 68;
+            // Century Gothic 拥有单层正圆 a、平横杠 e、直斜 y，高度还原 seed.bytedance.com 官方几何字标！
+            c.font = `700 ${fontSize}px "Century Gothic", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+            const letterSpacing = 1.6;
+            const charWidths = chars.map((ch) => c.measureText(ch).width);
+            const wordWidth =
+              charWidths.reduce((a, b) => a + b, 0) + (chars.length - 1) * letterSpacing;
+
+            const startX = W * 0.5 - wordWidth * 0.5;
+            // 图标底边位于 logoEndY + (22 - 12.5)*unit = logoEndY + 99.75px；留 54px 优雅净间距
+            const textTopY = logoEndY + (22.0 - LOGO_CY) * unit + 54;
+            const textBaselineY = textTopY + fontSize * 0.74;
+
+            const liveLogoBottom = logoY + (22.0 - LOGO_CY) * unit;
+            const clipTop = Math.max(textTopY - 12, liveLogoBottom + 14);
+            const clipBottom = textBaselineY + fontSize * 0.30;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(startX - 40, clipTop, wordWidth + 80, clipH);
+              c.clip();
+
+              c.fillStyle = SEED_INK;
+              c.textBaseline = "alphabetic";
+
+              let cursorX = startX;
+              for (let i = 0; i < chars.length; i++) {
+                const delay = i * 0.018; // 14 字符 18ms 细腻琴键涟漪接力浮现
+                const cp = CURVE.wordReveal(seg(t, 4.10 + delay, 4.86 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.fillText(chars[i], cursorX, textBaselineY + riseY);
+                  c.restore();
+                }
+                cursorX += charWidths[i] + letterSpacing;
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 7. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.12;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.42;
+        if (t >= 1.66 && t <= 3.52) {
+          // 四色棱镜蓄势冲峰 + 错相 3D 拔升段：饱满 180°~220° 丝滑动态模糊
+          const peak = Math.sin(clamp01((t - 1.66) / 1.86) * Math.PI);
+          shutterFrac = 0.48 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>

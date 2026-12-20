@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>550W [MOSS] Official Ambigram Logo Entrance — 6.00s 60fps Master</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+  canvas {
+    display: block;
+    width: 1920px;
+    height: 1080px;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. GLOBAL CONSTANTS & EXACT AE(X/Y) BEZIER ENGINE (ai-animation-craft)
+  // =========================================================================
+  const W = 1920;
+  const H = 1080;
+  const CX = W * 0.5;
+  const CY = H * 0.5;
+  const FPS = 60;
+  const TOTAL_DURATION = 6.00;
+
+  window.TOTAL_DURATION = TOTAL_DURATION;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Offscreen luminance-preserving motion blur accumulator (16 subframes, pure #FFFFFF safe)
+  const accumBuf = document.createElement('canvas');
+  accumBuf.width = W;
+  accumBuf.height = H;
+  const actx = accumBuf.getContext('2d', { alpha: false });
+
+  // Generous square offscreen buffer for crisp specular sheen & zero-clip 180° flip
+  const BUF_SIZE = 1440;
+  const BUF_HALF = BUF_SIZE * 0.5;
+  const logoBuf = document.createElement('canvas');
+  logoBuf.width = BUF_SIZE;
+  logoBuf.height = BUF_SIZE;
+  const lctx = logoBuf.getContext('2d');
+
+  // Official Palette (Pure #FFFFFF Series Edition)
+  const COL_BG      = '#FFFFFF';
+  const COL_INK     = '#14161C';
+  const COL_RED     = '#D63223';
+  const COL_RED_HI  = '#EE3D2B';
+  const COL_BLUE    = '#1868FF';
+  const COL_SLATE   = '#353944';
+  const COL_SUB2    = '#6A707E';
+  const COL_GRID    = '#D4DAE6';
+
+  function clamp(v, lo = 0, hi = 1) { return v < lo ? lo : v > hi ? hi : v; }
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function normT(t, t0, t1) { return clamp((t - t0) / (t1 - t0), 0, 1); }
+
+  function bezCoord(u, p1, p2) {
+    const inv = 1 - u;
+    return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+  }
+
+  // Exact AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+  function evalAE(t, X, Y) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const x1 = X / 100;
+    const x2 = 1 - Y / 100;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (bezCoord(mid, x1, x2) < t) lo = mid; else hi = mid;
+    }
+    return bezCoord(0.5 * (lo + hi), 0, 1);
+  }
+
+  function lerpColor(hexA, hexB, u) {
+    const t = clamp(u);
+    const a = parseInt(hexA.slice(1), 16);
+    const b = parseInt(hexB.slice(1), 16);
+    const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+    const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+    const bl = Math.round(lerp(a & 255, b & 255, t));
+    return `rgb(${r},${g},${bl})`;
+  }
+
+  // =========================================================================
+  // 2. EXACT VERIFIED OFFICIAL 550W [MOSS] AMBIGRAM VECTOR GEOMETRY
+  //    Matched sub-pixel to reference (ref_550w_crop.png: 806x448 -> centered at (405, 157))
+  // =========================================================================
+  const REF_CX = 405.0;
+  const REF_CY = 157.0;
+  const LOGO_SCALE = 1.60; // 580px * 1.60 = 928px wide x 301px tall on 1920x1080
+  const SW = 17.0;
+
+  const cy5 = 182.0;
+  const r5x = 67.0, r5y = 60.5;
+  const c1x = 184.5;
+  const c2x = 318.5; // Exact C1 vertical kiss at x = 251.5!
+  const cx0 = 468.5, cy0 = 157.0, r0 = 86.0;
+  const crx = 472.0, cry = 162.0, erx = 80.5, ery = 76.0;
+
+  // Solve exact C1 bitangent between Ellipse 2 (CW near 0) and Circle 0 (CCW near PI)
+  function solveBitangent() {
+    let best = { err: 1e9, a: 0, b: Math.PI };
+    for (let aDeg = -30; aDeg <= 10; aDeg += 0.05) {
+      const a = aDeg * Math.PI / 180;
+      const tx = -r5x * Math.sin(a), ty = r5y * Math.cos(a);
+      const tl = Math.hypot(tx, ty);
+      const ux = tx / tl, uy = ty / tl;
+      const b = Math.atan2(ux, -uy);
+      const p2x = c2x + r5x * Math.cos(a), p2y = cy5 + r5y * Math.sin(a);
+      const p0x = cx0 + r0 * Math.cos(b),  p0y = cy0 + r0 * Math.sin(b);
+      const dx = p0x - p2x, dy = p0y - p2y;
+      const cross = Math.abs(ux * dy - uy * dx);
+      const dot = ux * dx + uy * dy;
+      if (dot >= -1 && cross < best.err) {
+        best = { err: cross, a, b, p2x, p2y, p0x, p0y };
+      }
+    }
+    return best;
+  }
+  const BT = solveBitangent();
+
+  // Polyline builders (exact arc length parameterization for silky AE Trim Paths!)
+  function sampleEllipse(cx, cy, rx, ry, a0, a1, ccw, steps = 96) {
+    let d = a1 - a0;
+    if (!ccw && d < 0) d += Math.PI * 2;
+    if (ccw && d > 0) d -= Math.PI * 2;
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + d * (i / steps);
+      pts.push([cx + rx * Math.cos(a) - REF_CX, cy + ry * Math.sin(a) - REF_CY]);
+    }
+    return pts;
+  }
+
+  function sampleLine(x0, y0, x1, y1, steps = 28) {
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      pts.push([lerp(x0, x1, u) - REF_CX, lerp(y0, y1, u) - REF_CY]);
+    }
+    return pts;
+  }
+
+  function concatChains(...chains) {
+    const out = [];
+    for (const ch of chains) {
+      for (let i = 0; i < ch.length; i++) {
+        if (out.length > 0 && i === 0) {
+          const last = out[out.length - 1];
+          if (Math.hypot(last[0] - ch[0][0], last[1] - ch[0][1]) < 0.05) continue;
+        }
+        out.push(ch[i]);
+      }
+    }
+    return buildPathData(out);
+  }
+
+  function buildPathData(pts) {
+    const cum = [0];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      cum.push(total);
+    }
+    return { pts, cum, total };
+  }
+
+  // Exact point & tangent along a sampled path at fraction u in [0, 1]
+  function evalPathAt(pd, u) {
+    const target = clamp(u) * pd.total;
+    const { pts, cum } = pd;
+    let lo = 0, hi = cum.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= target) lo = mid; else hi = mid;
+    }
+    const segLen = cum[hi] - cum[lo] || 1e-6;
+    const f = (target - cum[lo]) / segLen;
+    return [
+      lerp(pts[lo][0], pts[hi][0], f),
+      lerp(pts[lo][1], pts[hi][1], f)
+    ];
+  }
+
+  // Draw progressive trim-path segment [uStart, uEnd] with razor-sharp miter vertices preserved!
+  function strokeTrimPath(c, pd, uStart, uEnd) {
+    const s0 = clamp(uStart);
+    const s1 = clamp(uEnd);
+    if (s1 - s0 < 1e-4) return;
+    const d0 = s0 * pd.total;
+    const d1 = s1 * pd.total;
+    const { pts, cum } = pd;
+    const pStart = evalPathAt(pd, s0);
+    const pEnd = evalPathAt(pd, s1);
+
+    c.beginPath();
+    c.moveTo(pStart[0], pStart[1]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (cum[i] > d0 && cum[i] < d1) {
+        c.lineTo(pts[i][0], pts[i][1]);
+      }
+    }
+    c.lineTo(pEnd[0], pEnd[1]);
+    c.stroke();
+  }
+
+  // --- Construct the exact verified paths ---
+  const neckAng = 225.5 * Math.PI / 180;
+  function make5Neck(barRightX, barLeftX, cx) {
+    const topY = 75.5;
+    const jx = cx + r5x * Math.cos(neckAng);
+    const jy = cy5 + r5y * Math.sin(neckAng);
+    const ndx = jx - barLeftX, ndy = jy - topY;
+    const nl = Math.hypot(ndx, ndy);
+    const ex = jx + (ndx / nl) * 3.0;
+    const ey = jy + (ndy / nl) * 3.0;
+    // Ordered neck-join -> sharp miter corner -> bar tip so it sprouts seamlessly OUT of the S-wave!
+    return buildPathData([
+      [ex - REF_CX, ey - REF_CY],
+      [barLeftX - REF_CX, topY - REF_CY],
+      [barRightX - REF_CX, topY - REF_CY]
+    ]);
+  }
+
+  // STROKE 1: First 5 bottom-left detached crescent (in 180° MOSS view, this is the upper-right crest of final 'S'!)
+  const P_5A_CRESCENT = buildPathData(
+    sampleEllipse(c1x, cy5, r5x, r5y, 39 * Math.PI / 180, 155 * Math.PI / 180, false, 72)
+  );
+
+  // STROKE 2A: First 5 top bar + angled neck (in 180° MOSS view, bottom bar of rightmost 'S')
+  const P_5A_BAR = make5Neck(225.5, 163.5, c1x);
+
+  // STROKE 2B: Continuous S-wave from 2nd 5 bottom -> 1st 5 upper hump (ordered right-to-left so it flows OUT from MOSS's center!)
+  const P_WAVE_1 = concatChains(
+    sampleEllipse(c2x, cy5, r5x, r5y, 39 * Math.PI / 180, Math.PI, false, 84),
+    sampleEllipse(c1x, cy5, r5x, r5y, 0, neckAng, true, 84)
+  );
+
+  // STROKE 3A: Second 5 top bar + angled neck (in 180° MOSS view, bottom bar of middle 'S')
+  const P_5B_BAR = make5Neck(361.5, 297.5, c2x);
+
+  // STROKE 3B: Continuous S-wave from 0 bottom -> C1 bitangent -> 2nd 5 upper hump (flows OUT from MOSS's crimson 'O'!)
+  const P_WAVE_2 = concatChains(
+    sampleEllipse(cx0, cy0, r0, r0, 68 * Math.PI / 180, BT.b, false, 84),
+    sampleLine(BT.p0x, BT.p0y, BT.p2x, BT.p2y, 8),
+    sampleEllipse(c2x, cy5, r5x, r5y, BT.a, neckAng, true, 84)
+  );
+
+  // STROKE 4 (CRIMSON): 0 upper-left arc -> sharp top apex -> diagonal W-slash -> sharp bottom apex -> crimson right D-arc
+  const rStartAng = 206.0 * Math.PI / 180;
+  const rTopAng   = 267.2 * Math.PI / 180;
+  const rRightBotAng = 54.0 * Math.PI / 180;
+  const topPtX = cx0 + r0 * Math.cos(rTopAng), topPtY = cy0 + r0 * Math.sin(rTopAng);
+  const botPtX = crx + erx * Math.cos(rRightBotAng), botPtY = cry + ery * Math.sin(rRightBotAng);
+  const sdx = botPtX - topPtX, sdy = botPtY - topPtY;
+  const slen = Math.hypot(sdx, sdy);
+  const rNx = sdy / slen, rNy = -sdx / slen; // outward right normal of diagonal slash
+
+  const P_RED_MAIN = concatChains(
+    sampleEllipse(cx0, cy0, r0, r0, rStartAng, rTopAng, false, 56),
+    [[topPtX - REF_CX, topPtY - REF_CY], [botPtX - REF_CX, botPtY - REF_CY]],
+    // Terminate strictly inside the [dA, dB] clip gap (-72.5 deg) so zero sliver ever crosses back past dA!
+    sampleEllipse(crx, cry, erx, ery, rRightBotAng, -72.5 * Math.PI / 180, true, 92)
+  );
+
+  // Clean non-overlapping clip for Crimson upper-right tip parallel to diagonal slash!
+  // Uses evenodd outer box MINUS the exact narrow gap parallelogram along the right of the diagonal slash
+  function clipRedGap(c) {
+    const gapDist = SW * 0.5 + 18.0;
+    const x0 = topPtX - REF_CX, y0 = topPtY - REF_CY;
+    const dx = sdx / slen, dy = sdy / slen;
+    // Narrow slit parallelogram spanning from right edge of slash (+SW*0.5 + 0.5) to (+gapDist)
+    // vertically covering only the upper half above y = -28 (ref y = 129) so bottom miter is untouched!
+    const dA = SW * 0.5 + 1.0;
+    const dB = gapDist;
+    const tMin = -60, tMax = 75;
+    c.beginPath();
+    c.rect(-500, -300, 1000, 600);
+    c.moveTo(x0 + dx * tMin + rNx * dA, y0 + dy * tMin + rNy * dA);
+    c.lineTo(x0 + dx * tMax + rNx * dA, y0 + dy * tMax + rNy * dA);
+    c.lineTo(x0 + dx * tMax + rNx * dB, y0 + dy * tMax + rNy * dB);
+    c.lineTo(x0 + dx * tMin + rNx * dB, y0 + dy * tMin + rNy * dB);
+    c.closePath();
+    c.clip('evenodd');
+  }
+
+  // STROKE 5: White V + top-left M-valley stub (ordered right-to-left so in 180° MOSS view it draws M cleanly left-to-right!)
+  const P_V_MAIN = buildPathData([
+    [685.5 - REF_CX, 69.5 - REF_CY],
+    [633.0 - REF_CX, 228.0 - REF_CY],
+    [580.0 - REF_CX, 74.0 - REF_CY],
+    [567.0 - REF_CX, 113.5 - REF_CY]
+  ]);
+
+  function clipVArchitectural(c) {
+    c.beginPath();
+    c.moveTo(545 - REF_CX, 67 - REF_CY);
+    c.lineTo(660 - REF_CX, 67 - REF_CY);
+    c.lineTo(660 - REF_CX, 40 - REF_CY);
+    c.lineTo(725 - REF_CX, 40 - REF_CY);
+    c.lineTo(725 - REF_CX, 239 - REF_CY);
+    c.lineTo(545 - REF_CX, 239 - REF_CY);
+    c.closePath();
+    c.clip();
+  }
+
+  // =========================================================================
+  // 3. ACT 1 PROLOGUE: QUANTUM WAVEFRONT & UEG TELEMETRY -> CRIMSON OVERRIDE
+  //    t: 0.00s -> 2.08s (Zero dead-stop peak velocity handoff at t = 2.08s!)
+  // =========================================================================
+  function renderAct1(c, t) {
+    if (t > 2.24) return;
+
+    // Act 1A calibration grid expand (0.04s -> 0.78s, AE 0/100)
+    const gridIn = evalAE(normT(t, 0.04, 0.78), 0, 100);
+    // Act 1B peak-velocity convergence (1.18s -> 2.08s, AE 88/0)
+    const surge = evalAE(normT(t, 1.18, 2.08), 88, 0);
+    // Clean high-speed handoff dissolve (2.00s -> 2.22s)
+    const handoffFade = 1 - evalAE(normT(t, 2.00, 2.22), 20, 80);
+
+    // Color transition: UEG Quantum Blue -> MOSS Crimson override at 1.18s -> 1.54s
+    const redShift = evalAE(normT(t, 1.18, 1.54), 35, 90);
+    const accentCol = lerpColor(COL_BLUE, COL_RED, redShift);
+    const softAccent = redShift < 0.5
+      ? `rgba(24,104,255,`
+      : `rgba(214,50,35,`;
+
+    c.save();
+    c.translate(CX, CY);
+
+    // --- 3.1 UEG Surgical Aerospace Axis & Reticle ---
+    const axisSpan = 640 * gridIn * (1 - 0.55 * surge);
+    if (axisSpan > 4 && handoffFade > 0.004) {
+      c.save();
+      c.globalAlpha = 0.55 * gridIn * handoffFade * (1 - 0.65 * surge);
+      c.strokeStyle = COL_GRID;
+      c.lineWidth = 1.25;
+
+      // Primary horizontal horizon axis
+      c.beginPath();
+      c.moveTo(-axisSpan, 0);
+      c.lineTo(axisSpan, 0);
+      c.stroke();
+
+      // Subtle architectural vertical tick marks along axis
+      const tickSpacing = 80;
+      const maxTick = Math.floor(axisSpan / tickSpacing);
+      for (let k = -maxTick; k <= maxTick; k++) {
+        const tx = k * tickSpacing;
+        const th = (k % 2 === 0) ? 10 : 5;
+        c.beginPath();
+        c.moveTo(tx, -th);
+        c.lineTo(tx, th);
+        c.stroke();
+      }
+
+      // Outer precision framing brackets (collapse inward during surge!)
+      const bx = lerp(520, 280, surge) * gridIn;
+      const by = lerp(210, 120, surge) * gridIn;
+      const bl = 22;
+      c.strokeStyle = accentCol;
+      c.globalAlpha = 0.42 * gridIn * handoffFade * (1 - 0.4 * surge);
+      c.lineWidth = 1.6;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          c.beginPath();
+          c.moveTo(sx * bx, sy * (by - bl));
+          c.lineTo(sx * bx, sy * by);
+          c.lineTo(sx * (bx - bl), sy * by);
+          c.stroke();
+        }
+      }
+      c.restore();
+    }
+
+    // --- 3.2 MOSS Crimson Singularity Orbital Core (centered at 180°-rotated O position!) ---
+    // Note: in 180° MOSS orientation, Circle 0 center (cx0 - REF_CX, cy0 - REF_CY) = (+63.5, 0)
+    // rotates by 180° to (-63.5 * LOGO_SCALE, 0) = (-101.6, 0)!
+    const oCenterX = -(cx0 - REF_CX) * LOGO_SCALE;
+    const oCenterY = -(cy0 - REF_CY) * LOGO_SCALE;
+    const oRadius  = r0 * LOGO_SCALE; // 137.6px exact match to logo's O circle!
+
+    const orbCenterX = lerp(0, oCenterX, evalAE(normT(t, 0.45, 2.04), 50, 88));
+    const orbScale = lerp(0.55, 1.0, gridIn) * lerp(1.22, 1.0, surge);
+
+    if (handoffFade > 0.004) {
+      c.save();
+      c.translate(orbCenterX, oCenterY);
+
+      // Sweeping orbital arc (accelerates continuously into Act 2 crimson O!)
+      const spinAngle = -Math.PI * 0.8 + t * 2.4 + surge * Math.PI * 2.15;
+      const arcSpan = lerp(0.35, 1.48, gridIn) * Math.PI * (1 - 0.25 * surge);
+      const rOrb = oRadius * orbScale;
+
+      // Subtle dashed outer telemetry ring
+      c.save();
+      c.rotate(-spinAngle * 0.45);
+      c.strokeStyle = accentCol;
+      c.globalAlpha = 0.24 * gridIn * handoffFade * (1 - 0.55 * surge);
+      c.lineWidth = 1.4;
+      c.setLineDash([6, 12]);
+      c.beginPath();
+      c.arc(0, 0, rOrb + 34 * (1 - 0.5 * surge), 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+
+      // Primary glowing tapered orbital sweep ribbon (single crisp gradient arc, zero beads)
+      c.save();
+      c.rotate(spinAngle);
+      const segs = 36;
+      const wHead = lerp(3.2, 14.0, surge);
+      c.fillStyle = accentCol;
+      c.globalAlpha = 0.88 * gridIn * handoffFade;
+      c.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const a = -arcSpan * (1 - u);
+        const w = wHead * Math.pow(u, 1.65) * 0.5;
+        const x = (rOrb + w) * Math.cos(a);
+        const y = (rOrb + w) * Math.sin(a);
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const u = i / segs;
+        const a = -arcSpan * (1 - u);
+        const w = wHead * Math.pow(u, 1.65) * 0.5;
+        c.lineTo((rOrb - w) * Math.cos(a), (rOrb - w) * Math.sin(a));
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      // Crimson Override Pulse Wave at t = 1.22s
+      const ovP = normT(t, 1.22, 1.92);
+      if (ovP > 0 && ovP < 1) {
+        const ovE = evalAE(ovP, 0, 100);
+        c.strokeStyle = COL_RED;
+        c.globalAlpha = (1 - ovE) * 0.65 * handoffFade;
+        c.lineWidth = lerp(4.5, 0.8, ovE);
+        c.beginPath();
+        c.arc(0, 0, rOrb * lerp(0.55, 2.35, ovE), 0, Math.PI * 2);
+        c.stroke();
+      }
+
+      // Diagonal Crimson Laser Foreshadow Needle (exact +20.8° slash angle, razor-sharp tapered tips!)
+      const slashIn = evalAE(normT(t, 1.28, 2.08), 82, 0);
+      if (slashIn > 0.01) {
+        c.save();
+        const slashAngle = Math.atan2(sdy, sdx);
+        c.rotate(slashAngle);
+        const halfLen = lerp(290, 126, slashIn);
+        const thick = lerp(1.6, 7.5, slashIn);
+        const lg = c.createLinearGradient(-halfLen, 0, halfLen, 0);
+        lg.addColorStop(0.00, 'rgba(214,50,35,0)');
+        lg.addColorStop(0.22, 'rgba(214,50,35,0.85)');
+        lg.addColorStop(0.50, 'rgba(214,50,35,1.0)');
+        lg.addColorStop(0.78, 'rgba(214,50,35,0.85)');
+        lg.addColorStop(1.00, 'rgba(214,50,35,0)');
+        c.fillStyle = lg;
+        c.globalAlpha = lerp(0.25, 0.96, slashIn) * handoffFade;
+        c.beginPath();
+        c.moveTo(-halfLen, 0);
+        c.quadraticCurveTo(0, -thick, halfLen, 0);
+        c.quadraticCurveTo(0, thick, -halfLen, 0);
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
+      c.restore();
+    }
+
+    // --- 3.3 Harmonic Quantum Double-Wave Carrier (Echoing the 5-5-0 S-Wave DNA!) ---
+    if (handoffFade > 0.004) {
+      const waveReveal = evalAE(normT(t, 0.12, 0.92), 12, 100);
+      const waveSpan = lerp(520, 445, surge) * waveReveal;
+      const amp = lerp(68, 96, surge) * Math.min(1, waveReveal * 1.3);
+      const freq = lerp(0.0155, 0.0225, surge);
+      const phase = t * 5.2 + surge * 7.8;
+
+      // Secondary ghost harmonic
+      c.save();
+      c.strokeStyle = accentCol;
+      c.globalAlpha = 0.22 * waveReveal * handoffFade * (1 - 0.5 * surge);
+      c.lineWidth = 1.6;
+      c.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const u = i / 120;
+        const x = lerp(-waveSpan, waveSpan, u);
+        const env = Math.sin(Math.PI * u);
+        const y = Math.sin(x * freq * 1.15 - phase * 0.85) * amp * 0.65 * env;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+
+      // Primary sharp obsidian-to-accent quantum wave
+      c.strokeStyle = lerpColor(COL_BLUE, COL_INK, Math.min(1, redShift * 1.25));
+      c.globalAlpha = lerp(0.62, 0.92, surge) * waveReveal * handoffFade;
+      c.lineWidth = lerp(2.6, 8.5, surge);
+      c.lineCap = 'round';
+      c.beginPath();
+      for (let i = 0; i <= 140; i++) {
+        const u = i / 140;
+        const x = lerp(-waveSpan, waveSpan, u);
+        const env = Math.pow(Math.sin(Math.PI * u), 0.72);
+        const y = Math.sin(x * freq - phase) * amp * env;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+
+      // 3 crisp phase nodes riding the wave crests (converging toward the 3 logo bowls!)
+      const nodeTargets = [
+        [-(cx0 - REF_CX) * LOGO_SCALE, -(cy0 - REF_CY) * LOGO_SCALE],
+        [-(c2x - REF_CX) * LOGO_SCALE, -(cy5 - REF_CY) * LOGO_SCALE],
+        [-(c1x - REF_CX) * LOGO_SCALE, -(cy5 - REF_CY) * LOGO_SCALE]
+      ];
+      for (let k = 0; k < 3; k++) {
+        const uNode = 0.26 + k * 0.24;
+        const wx = lerp(-waveSpan, waveSpan, uNode);
+        const wy = Math.sin(wx * freq - phase) * amp * Math.pow(Math.sin(Math.PI * uNode), 0.72);
+        const nx = lerp(wx, nodeTargets[k][0], surge);
+        const ny = lerp(wy, nodeTargets[k][1], surge);
+        const nr = lerp(4.5, 7.5, surge) * waveReveal;
+        c.fillStyle = k === 0 ? accentCol : COL_INK;
+        c.globalAlpha = 0.85 * waveReveal * handoffFade;
+        c.beginPath();
+        c.arc(nx, ny, nr, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+
+    c.restore();
+  }
+
+  // =========================================================================
+  // 4. ACT 2 & ACT 3A: OFFICIAL 550W [MOSS] AMBIGRAM ASSEMBLY + 180° GYRO FLIP
+  //    - 2.08s -> 3.12s: Zero-velocity-drop peak-speed trim-path draw-on as MOSS (180°)
+  //    - 3.12s -> 3.66s: Clean MOSS recognition beat + 45° glass metallic sheen
+  //    - 3.66s -> 4.58s: Rigid 180° clockwise gyro flip (AE 80/94) -> upright 550W!
+  //    - 4.58s -> 6.00s: Locked upright 550W hero + sheen settle
+  // =========================================================================
+  function renderAmbigramLogo(c, t) {
+    if (t < 2.06) return;
+
+    // --- Assembly Trim-Path Progresses (all launch at peak speed AE 12/100!) ---
+    const pRed    = evalAE(normT(t, 2.08, 2.94), 10, 100); // Crimson O + slash whips out first
+    const pWave2  = evalAE(normT(t, 2.12, 3.00), 12, 100); // Center S-wave flows out from O
+    const pV      = evalAE(normT(t, 2.14, 2.98), 12, 100); // Left M (inverted V+stub) slashes in
+    const pWave1  = evalAE(normT(t, 2.22, 3.06), 12, 100); // Outer S-wave flows continuously
+    const pBar2   = evalAE(normT(t, 2.58, 3.12), 14, 100); // Middle S lower bar sprouts right as Wave 2 arrives at neck!
+    const pBar1   = evalAE(normT(t, 2.68, 3.18), 14, 100); // Outer S lower bar sprouts right as Wave 1 arrives at neck!
+    const pCresc  = evalAE(normT(t, 2.38, 3.10), 14, 100); // Rightmost S upper-right crescent
+
+    // Subtle kinetic scale-settle out of peak convergence (1.07 -> 1.00 along AE 10/100)
+    const entryScale = lerp(1.07, 1.0, evalAE(normT(t, 2.08, 2.96), 10, 100));
+
+    // --- ACT 3A: LEGENDARY 180° RIGID AMBIGRAM FLIP (MOSS -> 550W!) ---
+    // Starts at 3.66s, locks dead-still at 4.58s (0.92s whip-spin AE 80/94)
+    const flipRaw = normT(t, 3.66, 4.58);
+    const flipP = evalAE(flipRaw, 80, 94);
+    // Rotation: starts at Math.PI (180° = MOSS), rotates clockwise +Math.PI to 2*Math.PI (0° = 550W!)
+    const rotRad = Math.PI + Math.PI * flipP;
+
+    // Optical depth-pull during mid-flip (feels like an aerospace gyro rotating in space!)
+    const flipDepthScale = 1.0 - 0.135 * Math.sin(Math.PI * flipP);
+
+    // Smooth vertical shift from centered (CY = 540) to hero lockup above bilingual subtitle (CY - 62 = 478)
+    const shiftP = evalAE(normT(t, 3.74, 4.62), 52, 96);
+    const logoY = CY - 62 * shiftP;
+    const finalScale = LOGO_SCALE * entryScale * flipDepthScale;
+
+    // --- Auxiliary Kinetic Accents BEHIND the logo (crimson shockwave + 180° gyro compass arcs) ---
+    // 1) Crimson focus shockwave on Act 2 arrival (2.08s -> 2.74s)
+    const arrivalRingP = normT(t, 2.08, 2.74);
+    if (arrivalRingP > 0 && arrivalRingP < 1) {
+      const e = evalAE(arrivalRingP, 0, 100);
+      const ox = CX - (cx0 - REF_CX) * finalScale;
+      c.save();
+      c.strokeStyle = COL_RED;
+      c.globalAlpha = (1 - e) * 0.44;
+      c.lineWidth = lerp(3.4, 0.7, e);
+      c.beginPath();
+      c.arc(ox, logoY, r0 * LOGO_SCALE * lerp(0.95, 1.92, e), 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // 2) Aerospace 180° Precision Gyro Compass Arcs during the flip (3.66s -> 4.62s)
+    if (flipRaw > 0.005 && flipRaw < 0.995) {
+      const env = Math.sin(Math.PI * flipP);
+      const compassR = 495 * flipDepthScale;
+      c.save();
+      c.translate(CX, logoY);
+      c.rotate(rotRad);
+      // Outer ultra-thin graphite arc pair
+      c.strokeStyle = COL_GRID;
+      c.globalAlpha = 0.72 * env;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(0, 0, compassR, -0.35, 0.35);
+      c.stroke();
+      c.beginPath();
+      c.arc(0, 0, compassR, Math.PI - 0.35, Math.PI + 0.35);
+      c.stroke();
+
+      // Crimson directional indicator arcs leading the 180° turn
+      c.strokeStyle = COL_RED;
+      c.globalAlpha = 0.68 * env;
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, 0, compassR + 14, 0.10, 0.55);
+      c.stroke();
+      c.beginPath();
+      c.arc(0, 0, compassR + 14, Math.PI + 0.10, Math.PI + 0.55);
+      c.stroke();
+      c.restore();
+    }
+
+    // 3) Magnetic Lock Crimson Pulse at t = 4.52s -> 5.08s right as 550W snaps upright!
+    const lockP = normT(t, 4.52, 5.08);
+    if (lockP > 0 && lockP < 1) {
+      const e = evalAE(lockP, 0, 100);
+      const ox550 = CX + (cx0 - REF_CX) * LOGO_SCALE;
+      c.save();
+      c.strokeStyle = COL_RED;
+      c.globalAlpha = (1 - e) * 0.36;
+      c.lineWidth = lerp(2.8, 0.6, e);
+      c.beginPath();
+      c.arc(ox550, logoY, r0 * LOGO_SCALE * lerp(0.98, 1.65, e), 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // --- Render Official Ambigram into Offscreen logoBuf (enables crisp source-atop 45° sheen!) ---
+    lctx.clearRect(0, 0, BUF_SIZE, BUF_SIZE);
+    lctx.save();
+    lctx.translate(BUF_HALF, BUF_HALF);
+    lctx.rotate(rotRad);
+    lctx.scale(finalScale, finalScale);
+
+    lctx.lineWidth = SW;
+    lctx.lineCap = 'butt';
+    lctx.lineJoin = 'miter';
+    lctx.miterLimit = 10;
+
+    // Draw all Obsidian Aerospace Ink strokes
+    lctx.strokeStyle = COL_INK;
+
+    // Stroke 1: First 5 bottom-left crescent
+    if (pCresc > 0.001) strokeTrimPath(lctx, P_5A_CRESCENT, 0, pCresc);
+
+    // Stroke 2A: First 5 bar + neck
+    if (pBar1 > 0.001) strokeTrimPath(lctx, P_5A_BAR, 0, pBar1);
+
+    // Stroke 2B: Wave 1 (2nd 5 bottom -> 1st 5 hump)
+    if (pWave1 > 0.001) strokeTrimPath(lctx, P_WAVE_1, 0, pWave1);
+
+    // Stroke 3A: Second 5 bar + neck
+    if (pBar2 > 0.001) strokeTrimPath(lctx, P_5B_BAR, 0, pBar2);
+
+    // Stroke 3B: Wave 2 (0 bottom -> bitangent -> 2nd 5 hump)
+    if (pWave2 > 0.001) strokeTrimPath(lctx, P_WAVE_2, 0, pWave2);
+
+    // Stroke 5: Right V + M-valley stub (with architectural flat top/bottom clip)
+    if (pV > 0.001) {
+      lctx.save();
+      clipVArchitectural(lctx);
+      strokeTrimPath(lctx, P_V_MAIN, 0, pV);
+      lctx.restore();
+    }
+
+    // Stroke 4: Iconic MOSS Crimson 0-arch + diagonal W-slash + right D-arc (with crisp parallel gap clip!)
+    if (pRed > 0.001) {
+      lctx.save();
+      clipRedGap(lctx);
+      lctx.strokeStyle = COL_RED;
+      strokeTrimPath(lctx, P_RED_MAIN, 0, pRed);
+      lctx.restore();
+    }
+
+    lctx.restore();
+
+    // --- 45° Optical Glass Specular Sheen (Pass 1: MOSS beat 3.04s->3.60s; Pass 2: 550W lock 4.46s->5.04s) ---
+    const sheen1 = normT(t, 3.04, 3.60);
+    const sheen2 = normT(t, 4.46, 5.04);
+    for (const sp of [sheen1, sheen2]) {
+      if (sp > 0 && sp < 1) {
+        const se = evalAE(sp, 22, 82);
+        const sx = lerp(-620, 620, se);
+        lctx.save();
+        lctx.globalCompositeOperation = 'source-atop';
+        lctx.translate(BUF_HALF + sx, BUF_HALF);
+        lctx.rotate(Math.PI / 5.5);
+        const g = lctx.createLinearGradient(-130, 0, 130, 0);
+        g.addColorStop(0.00, 'rgba(255,255,255,0)');
+        g.addColorStop(0.42, 'rgba(255,255,255,0.44)');
+        g.addColorStop(0.50, 'rgba(255,255,255,0.72)');
+        g.addColorStop(0.58, 'rgba(255,255,255,0.44)');
+        g.addColorStop(1.00, 'rgba(255,255,255,0)');
+        lctx.fillStyle = g;
+        lctx.fillRect(-130, -520, 260, 1040);
+        lctx.restore();
+      }
+    }
+
+    // Composite logoBuf onto stage
+    c.drawImage(logoBuf, CX - BUF_HALF, logoY - BUF_HALF);
+  }
+
+  // =========================================================================
+  // 5. ACT 3B: OFFICIAL BILINGUAL CAPTION HORIZON REVEAL (4.34s -> 5.10s)
+  //    Line 1: 智能量子计算机 550W [MOSS]
+  //    Line 2: INTELLIGENT QUANTUM COMPUTER 550W [MOSS]
+  //    Matched edge-to-edge width & typography proportions to reference!
+  // =========================================================================
+  function renderSubtitle(c, t) {
+    if (t < 4.32) return;
+
+    const p1 = evalAE(normT(t, 4.34, 5.02), 14, 100);
+    const p2 = evalAE(normT(t, 4.46, 5.10), 14, 100);
+    const ruleP = evalAE(normT(t, 4.34, 4.86), 12, 100);
+    const ruleFade = 1 - evalAE(normT(t, 4.84, 5.26), 20, 80);
+
+    // Subtle hairline horizon scanner flash during rise (fades cleanly to zero before hold!)
+    const yBase1 = 716;
+    const yBase2 = 754;
+    if (ruleFade > 0.004) {
+      const rw = 335 * ruleP;
+      c.save();
+      c.strokeStyle = COL_RED;
+      c.globalAlpha = 0.34 * ruleFade;
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.moveTo(CX - rw, yBase1 - 54);
+      c.lineTo(CX + rw, yBase1 - 54);
+      c.stroke();
+      c.restore();
+    }
+
+    // --- Line 1: 智能量子计算机 550W [MOSS] ---
+    // Exact proportional match to reference: main text 44px, [MOSS] 30px sitting flush on baseline!
+    const parts1 = [
+      { text: '智能量子计算机 ', font: '500 44px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif', col: COL_SLATE },
+      { text: '550W',           font: '600 47px "Bahnschrift", "Segoe UI", "Microsoft YaHei", sans-serif',    col: COL_INK },
+      { text: ' [MOSS]',        font: '500 31px "Bahnschrift", "Segoe UI", "Microsoft YaHei", sans-serif',    col: COL_SLATE }
+    ];
+
+    c.save();
+    // Horizon mask clip for Line 1
+    c.beginPath();
+    c.rect(CX - 520, yBase1 - 54, 1040, 68);
+    c.clip();
+
+    // Measure total width of Line 1
+    let totalW1 = 0;
+    const widths1 = parts1.map(p => {
+      c.font = p.font;
+      const w = c.measureText(p.text).width;
+      totalW1 += w;
+      return w;
+    });
+
+    const yOff1 = (1 - p1) * 52;
+    const alpha1 = clamp(p1 * 1.35);
+    const trackScale1 = lerp(1.045, 1.0, p1);
+
+    c.save();
+    c.translate(CX, yBase1 + yOff1);
+    c.scale(trackScale1, 1);
+    c.globalAlpha = alpha1;
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    let curX = -totalW1 * 0.5;
+    for (let i = 0; i < parts1.length; i++) {
+      c.font = parts1[i].font;
+      c.fillStyle = parts1[i].col;
+      c.fillText(parts1[i].text, curX, 0);
+      curX += widths1[i];
+    }
+    c.restore();
+    c.restore();
+
+    // --- Line 2: INTELLIGENT QUANTUM COMPUTER 550W [MOSS] ---
+    // Auto-fitted horizontally to match Line 1's exact left-to-right architectural margin!
+    if (p2 > 0.001) {
+      const sub2Text = 'INTELLIGENT QUANTUM COMPUTER 550W [MOSS]';
+      c.save();
+      c.beginPath();
+      c.rect(CX - 520, yBase2 - 28, 1040, 40);
+      c.clip();
+
+      c.font = '500 22.5px "Bahnschrift", "Segoe UI", Arial, sans-serif';
+      const rawW2 = c.measureText(sub2Text).width;
+      const fitScaleX = totalW1 / rawW2; // exact Swiss edge-to-edge alignment with Line 1!
+
+      const yOff2 = (1 - p2) * 30;
+      const alpha2 = clamp(p2 * 1.35);
+      const trackScale2 = lerp(1.035, 1.0, p2);
+
+      c.translate(CX, yBase2 + yOff2);
+      c.scale(fitScaleX * trackScale2, 1);
+      c.globalAlpha = alpha2;
+      c.fillStyle = COL_SUB2;
+      c.textAlign = 'center';
+      c.textBaseline = 'alphabetic';
+      c.fillText(sub2Text, 0, 0);
+      c.restore();
+    }
+  }
+
+  // =========================================================================
+  // 6. SINGLE SUBFRAME RENDERER + 16-SUBFRAME LUMINANCE-PRESERVING MOTION BLUR
+  // =========================================================================
+  function renderInstant(c, t) {
+    c.fillStyle = COL_BG;
+    c.fillRect(0, 0, W, H);
+    renderAct1(c, t);
+    renderAmbigramLogo(c, t);
+    renderSubtitle(c, t);
+  }
+
+  // Adaptive cinema shutter angle:
+  // - Act 1B high-speed surge & Act 2 peak-speed draw-on: 185° shutter
+  // - Act 3A legendary 180° gyro flip (3.64s -> 4.62s): 215° shutter for buttery spinning silk!
+  // - Static hold (> 5.14s): 1 sample (zero cost, razor crisp)
+  function getShutterInfo(t) {
+    if (t >= 3.64 && t <= 4.62) return { samples: 16, shutterDeg: 215 };
+    if (t >= 1.18 && t <= 3.16) return { samples: 16, shutterDeg: 185 };
+    if (t >= 4.30 && t <= 5.14) return { samples: 8,  shutterDeg: 160 };
+    if (t < 1.18)               return { samples: 8,  shutterDeg: 165 };
+    return { samples: 1, shutterDeg: 0 };
+  }
+
+  function renderAt(t) {
+    const tc = clamp(t, 0, TOTAL_DURATION);
+    const { samples, shutterDeg } = getShutterInfo(tc);
+
+    if (samples <= 1) {
+      renderInstant(ctx, tc);
+      return;
+    }
+
+    const frameDur = 1 / FPS;
+    const windowSec = frameDur * (shutterDeg / 360);
+
+    // Luminance-preserving recursive blend alpha = 1 / (i + 1) -> pure #FFFFFF NEVER grays!
+    for (let i = 0; i < samples; i++) {
+      const frac = samples > 1 ? (i / (samples - 1) - 0.5) : 0;
+      const st = clamp(tc + frac * windowSec, 0, TOTAL_DURATION);
+      renderInstant(actx, st);
+      ctx.save();
+      ctx.globalAlpha = 1 / (i + 1);
+      ctx.drawImage(accumBuf, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  window.renderAt = renderAt;
+  window.__ASSETS_READY__ = true;
+
+  // Render final lockup frame immediately on initial load
+  renderAt(5.60);
+})();
+</script>
+</body>
+</html>

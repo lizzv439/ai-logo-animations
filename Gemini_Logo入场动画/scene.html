@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>Google Gemini Logo Entrance — 6s Three-Act Master</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #stage {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================================
+       * 1. AE 双数字速度曲线精确求值引擎
+       *    AE(X / Y) => cubic-bezier(X/100, 0, 1 - Y/100, 1)
+       * ========================================================================== */
+      function cubicCoord(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
+      }
+      function cubicDeriv(u, p1, p2) {
+        const inv = 1 - u;
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
+      }
+      function makeAECurve(X, Y) {
+        const x1 = X / 100;
+        const x2 = 1 - Y / 100;
+        return function evalAE(t) {
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          let u = t;
+          for (let i = 0; i < 8; i++) {
+            const err = cubicCoord(u, x1, x2) - t;
+            if (Math.abs(err) < 1e-7) return cubicCoord(u, 0, 1);
+            const d = cubicDeriv(u, x1, x2);
+            if (Math.abs(d) < 1e-6) break;
+            u = Math.max(0, Math.min(1, u - err / d));
+          }
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 28; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (cubicCoord(mid, x1, x2) < t) lo = mid;
+            else hi = mid;
+          }
+          return cubicCoord((lo + hi) * 0.5, 0, 1);
+        };
+      }
+
+      const CURVE = {
+        billiardOut:  makeAECurve(0, 100),   // 双子切入、2变4分华、微星爆发
+        dropIn:       makeAECurve(82, 0),    // 四色光星饱满加速向心螺旋聚变冲峰！
+        starSpin:     makeAECurve(18, 100),  // 承接坍缩超高初速 -> -135° 到 0° 空气轴承丝滑归正
+        starBloom:    makeAECurve(14, 100),  // 四芒星尖刺破绽放爆发曲线
+        armStretch:   makeAECurve(26, 100),  // 4轴星芒同步穿刺展开
+        liftShift:    makeAECurve(58, 100),  // 四芒星自然微抬让位 & 棱镜扫光
+        wordReveal:   makeAECurve(15, 100),  // 官方 Google Sans Gemini 破线浮现
+        softSettle:   makeAECurve(60, 100),  // 柔和融合
+      };
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const seg = (t, t0, t1) => clamp01((t - t0) / (t1 - t0));
+      const lerp = (a, b, p) => a + (b - a) * p;
+
+      /* ============================================================================
+       * 2. Google Gemini 2025/2026 官方四色流光 Spark + 官方 Google Sans 6 字母矢量
+       *    官方四色精确色值：
+       *      Blue:   #3186FF (主基调)
+       *      Green:  #08B962 (左下)
+       *      Red:    #F94543 (左上)
+       *      Yellow: #FABC12 (左翼过渡)
+       * ========================================================================== */
+      const SPARK_SVG_D =
+        "M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z";
+
+      const SPARK_PATH_2D = new Path2D(SPARK_SVG_D);
+      const SPARK_CX = 12.0;
+      const SPARK_CY = 12.0;
+
+      // 官方 gemini-text.svg 严格拆分为 6 个独立 Google Sans 矢量字母 G - e - m - i - n - i
+      const GEMINI_LETTERS_D = [
+        // G
+        "M21.186 12.67c0 2.649-.786 4.759-2.359 6.33-1.766 1.87-4.09 2.806-6.969 2.806-2.756 0-5.088-.953-6.996-2.86C2.954 17.04 2 14.693 2 11.904c0-2.789.954-5.137 2.862-7.043C6.77 2.953 9.102 2 11.858 2c1.396 0 2.712.247 3.949.741 1.236.495 2.252 1.192 3.047 2.092l-1.749 1.748c-.583-.706-1.338-1.258-2.266-1.655a7.49 7.49 0 00-2.981-.596c-2.067 0-3.816.715-5.247 2.145-1.413 1.448-2.12 3.257-2.12 5.428s.707 3.98 2.12 5.428c1.431 1.43 3.18 2.145 5.247 2.145 1.89 0 3.463-.53 4.717-1.588 1.254-1.06 1.979-2.516 2.173-4.37h-6.89v-2.277h9.196c.088.495.132.971.132 1.43z",
+        // e
+        "M28.838 8.037c1.946 0 3.494.629 4.645 1.886 1.15 1.257 1.726 3.018 1.726 5.282l-.027.268H24.877c.036 1.284.464 2.318 1.285 3.102.82.785 1.802 1.177 2.944 1.177 1.57 0 2.802-.784 3.694-2.354l2.195 1.07a6.54 6.54 0 01-2.45 2.595C31.503 21.688 30.32 22 29 22c-1.927 0-3.516-.66-4.765-1.98-1.249-1.319-1.873-2.986-1.873-5.001 0-1.997.606-3.66 1.82-4.988 1.213-1.329 2.766-1.993 4.657-1.993zm-.053 2.247c-.928 0-1.727.285-2.396.856-.67.57-1.11 1.337-1.325 2.3h7.522c-.071-.91-.442-1.663-1.111-2.26-.67-.598-1.566-.896-2.69-.896z",
+        // m
+        "M39.247 21.53h-2.455V8.465h2.348v1.813h.107c.374-.64.947-1.173 1.721-1.6.774-.427 1.544-.64 2.309-.64.96 0 1.806.222 2.535.667a3.931 3.931 0 011.601 1.84c1.085-1.671 2.589-2.507 4.51-2.507 1.513 0 2.678.462 3.496 1.387.819.924 1.228 2.24 1.228 3.946v8.16h-2.455v-7.786c0-1.227-.223-2.112-.668-2.654-.444-.542-1.192-.813-2.241-.813-.943 0-1.735.4-2.375 1.2-.64.8-.961 1.742-.961 2.826v7.227h-2.455v-7.786c0-1.227-.223-2.112-.668-2.654-.444-.542-1.191-.813-2.241-.813-.943 0-1.735.4-2.375 1.2-.64.8-.961 1.742-.961 2.826v7.227z",
+        // i (1st)
+        "M61.911 3.93c0 .48-.17.89-.508 1.228a1.675 1.675 0 01-1.23.508c-.48 0-.89-.17-1.229-.508a1.673 1.673 0 01-.508-1.228c0-.481.17-.89.508-1.229a1.675 1.675 0 011.23-.508c.48 0 .89.17 1.23.508.338.338.507.748.507 1.228zm-.11 4.514v13.088h-2.857V8.443h2.857z",
+        // n
+        "M63.547 8.466h2.349v1.813h.107c.373-.64.947-1.173 1.721-1.6a4.935 4.935 0 012.415-.64c1.601 0 2.833.458 3.696 1.373.863.916 1.294 2.218 1.294 3.907v8.213h-2.455v-8.053c-.053-2.133-1.13-3.2-3.229-3.2-.978 0-1.797.395-2.455 1.187-.658.79-.987 1.737-.987 2.84v7.226h-2.456V8.465z",
+        // i (2nd)
+        "M80 3.93c0 .48-.17.89-.508 1.228a1.675 1.675 0 01-1.23.508c-.48 0-.89-.17-1.229-.508a1.673 1.673 0 01-.508-1.228c0-.481.17-.89.508-1.229a1.675 1.675 0 011.23-.508c.48 0 .89.17 1.23.508.338.338.507.748.507 1.228zm-.11 4.514v13.088h-2.857V8.443h2.857z",
+      ];
+      const GEMINI_LETTER_2D = GEMINI_LETTERS_D.map((d) => new Path2D(d));
+      const TEXT_CENTER_X = 41.0; // exact midpoint of [2.0, 80.0]
+
+      const G_BLUE   = "#3186FF";
+      const G_RED    = "#F94543";
+      const G_YELLOW = "#FABC12";
+      const G_GREEN  = "#08B962";
+      const G_INK    = "#1F1F1F";
+
+      // 4 颗 Google 四色光星的精确方位对应（与官方四色四芒星色彩分布一一对应！）
+      const QUAD_STARS = [
+        { ang0:   0, color: G_BLUE,   rScale: 1.05 }, // 右 (湛蓝主星)
+        { ang0:  90, color: G_GREEN,  rScale: 0.96 }, // 下/左下 (翠绿)
+        { ang0: 180, color: G_YELLOW, rScale: 0.96 }, // 左 (旭黄)
+        { ang0: 270, color: G_RED,    rScale: 1.00 }, // 上/左上 (炽红)
+      ];
+
+      /* ============================================================================
+       * 3. 1920x1080 画布与 16 子帧物理亮度守恒 180° 动态模糊引擎
+       * ========================================================================== */
+      const W = 1920;
+      const H = 1080;
+      const TOTAL_DURATION = 6.00; // 360 帧 @ 60fps
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const logoBuf = document.createElement("canvas");
+      logoBuf.width = 960;
+      logoBuf.height = 960;
+      const logoCtx = logoBuf.getContext("2d");
+
+      const accumBuf = document.createElement("canvas");
+      accumBuf.width = W;
+      accumBuf.height = H;
+      const accumCtx = accumBuf.getContext("2d", { alpha: false });
+
+      /* ============================================================================
+       * 4. 工具：绘制迷你四芒菱形微星（点缀双子星核与四向尖端微星尘）
+       * ========================================================================== */
+      function drawMiniDiamondStar(c, x, y, r, color, alpha, rot = 0) {
+        if (r < 0.3 || alpha < 0.01) return;
+        c.save();
+        c.translate(x, y);
+        c.rotate(rot);
+        c.globalAlpha = alpha;
+        c.fillStyle = color;
+        c.beginPath();
+        c.moveTo(0, -r);
+        c.quadraticCurveTo(0, 0, r, 0);
+        c.quadraticCurveTo(0, 0, 0, r);
+        c.quadraticCurveTo(0, 0, -r, 0);
+        c.quadraticCurveTo(0, 0, 0, -r);
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 5. ACT 1 — 序幕：双子星轨优雅交织 -> 2 变 4 Google 四色星阵 -> 螺旋坍缩聚变冲峰
+       *    时间段：0.00s -> 2.38s（在 2.26s 峰速聚变瞬间无缝引爆 Act 2！）
+       * ========================================================================== */
+      function renderAct1Prologue(c, t) {
+        if (t > 2.48) return;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+
+        c.save();
+        c.translate(cx, cy);
+
+        // --- Beat 1A (0.08s -> 1.18s): Gemini “双子星”对称切入双星轨道优雅环舞 ---
+        if (t >= 0.08 && t <= 1.24) {
+          const entryP = CURVE.billiardOut(seg(t, 0.08, 0.78));
+          const splitFade = 1 - CURVE.billiardOut(seg(t, 1.04, 1.22));
+          const orbitR = lerp(340, 108, entryP);
+          // 优雅顺时针环绕
+          const baseAng = lerp(-Math.PI * 0.72, Math.PI * 0.18, CURVE.softSettle(seg(t, 0.08, 1.16)));
+
+          if (splitFade > 0.005) {
+            // 极淡双星共轨参考细环
+            const ringAlpha = Math.sin(seg(t, 0.14, 1.16) * Math.PI) * 0.14 * splitFade;
+            if (ringAlpha > 0.005) {
+              c.save();
+              c.globalAlpha = ringAlpha;
+              c.strokeStyle = G_BLUE;
+              c.lineWidth = 1.2;
+              c.beginPath();
+              c.arc(0, 0, orbitR, 0, Math.PI * 2);
+              c.stroke();
+              c.restore();
+            }
+
+            // 两颗双子星（一蓝 #3186FF、一炽红 #F94543）相隔 180° 优雅追逐，各拖出丝绸星轨弧！
+            const twins = [
+              { offset: 0,       color: G_BLUE, tailColor: "rgba(49, 134, 255, 0)" },
+              { offset: Math.PI, color: G_RED,  tailColor: "rgba(249, 69, 67, 0)" },
+            ];
+
+            for (let idx = 0; idx < 2; idx++) {
+              const tw = twins[idx];
+              const a = baseAng + tw.offset;
+              const px = Math.cos(a) * orbitR;
+              const py = Math.sin(a) * orbitR;
+
+              // 丝绸弧光尾迹（30 段渐细渐变）
+              const arcSpan = lerp(1.15, 0.65, entryP);
+              c.save();
+              c.lineCap = "round";
+              const segs = 28;
+              for (let s = 0; s < segs; s++) {
+                const f0 = s / segs;
+                const f1 = (s + 1) / segs;
+                const a0 = a - arcSpan * (1 - f0);
+                const a1 = a - arcSpan * (1 - f1);
+                const r0 = lerp(orbitR + 26 * (1 - entryP), orbitR, f0);
+                const r1 = lerp(orbitR + 26 * (1 - entryP), orbitR, f1);
+                c.globalAlpha = Math.pow(f1, 1.35) * 0.78 * splitFade;
+                c.strokeStyle = tw.color;
+                c.lineWidth = lerp(1.2, 12.0, Math.pow(f1, 0.85));
+                c.beginPath();
+                c.moveTo(Math.cos(a0) * r0, Math.sin(a0) * r0);
+                c.lineTo(Math.cos(a1) * r1, Math.sin(a1) * r1);
+                c.stroke();
+              }
+              c.restore();
+
+              // 双子星体（微带四芒小星造型，隐约预示 Gemini 星芒！）
+              drawMiniDiamondStar(c, px, py, 20 * (0.4 + 0.6 * entryP), tw.color, splitFade, a * 0.5);
+              c.save();
+              c.globalAlpha = splitFade;
+              c.fillStyle = tw.color;
+              c.beginPath();
+              c.arc(px, py, 8.5, 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+          }
+        }
+
+        // --- Beat 1B (1.04s -> 2.38s): 2 变 4 Google 四色星阵展开 -> 落体式螺旋加速坍缩聚变冲峰！ ---
+        if (t >= 1.02 && t <= 2.42) {
+          const splitP = CURVE.billiardOut(seg(t, 1.04, 1.62));
+          const collapseP = CURVE.dropIn(seg(t, 1.64, 2.26));
+          const handoffFade = 1 - CURVE.billiardOut(seg(t, 2.22, 2.40));
+
+          if (handoffFade > 0.005) {
+            const quadR = lerp(108, 168, splitP) * (1 - collapseP) + 12 * collapseP;
+            // 承接双子旋转方向继续顺时针微旋，坍缩期走 AE(100/0) 猛冲 +145° 直连 Act 2 星芒超高速旋转！
+            const quadRot =
+              lerp(Math.PI * 0.18, Math.PI * 0.36, CURVE.softSettle(seg(t, 1.04, 1.64))) +
+              lerp(0, (148 * Math.PI) / 180, collapseP);
+
+            // 极克制的星象十字坐标细线（4 颗光星之间隐约连出钻石星菱骨架！）
+            const crossAlpha = Math.sin(seg(t, 1.08, 2.22) * Math.PI) * 0.18 * handoffFade;
+            if (crossAlpha > 0.008 && quadR > 18) {
+              c.save();
+              c.globalAlpha = crossAlpha;
+              c.strokeStyle = G_BLUE;
+              c.lineWidth = 1.25;
+              const pts = QUAD_STARS.map((q) => {
+                const a = quadRot + (q.ang0 * Math.PI) / 180;
+                return { x: Math.cos(a) * quadR, y: Math.sin(a) * quadR };
+              });
+              // 四边钻石框 + 十字对角轴线
+              c.beginPath();
+              pts.forEach((p, idx) => (idx === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)));
+              c.closePath();
+              c.moveTo(pts[0].x, pts[0].y); c.lineTo(pts[2].x, pts[2].y);
+              c.moveTo(pts[1].x, pts[1].y); c.lineTo(pts[3].x, pts[3].y);
+              c.stroke();
+              c.restore();
+            }
+
+            // 4 颗 Google 四色星核 + 螺旋坍缩冲峰时的绚丽四色切线光弧尾迹！
+            for (let i = 0; i < QUAD_STARS.length; i++) {
+              const q = QUAD_STARS[i];
+              // 2 变 4 时蓝/红稍领先，黄/绿平滑分出
+              const aBase = (q.ang0 * Math.PI) / 180;
+              const splitOffset = (i === 1 || i === 2) ? lerp(-Math.PI * 0.5, 0, splitP) : 0;
+              const a = quadRot + aBase + splitOffset;
+              const px = Math.cos(a) * quadR;
+              const py = Math.sin(a) * quadR;
+              const starR = 19 * q.rScale * lerp(1, 0.72, collapseP);
+
+              // 冲峰切线四色丝绸光弧尾迹
+              if (collapseP > 0.015) {
+                const arcSpan = 0.96 * Math.pow(collapseP, 0.72);
+                c.save();
+                c.lineCap = "round";
+                const segs = 22;
+                for (let s = 0; s < segs; s++) {
+                  const f0 = s / segs;
+                  const f1 = (s + 1) / segs;
+                  const a0 = a - arcSpan * (1 - f0);
+                  const a1 = a - arcSpan * (1 - f1);
+                  c.globalAlpha = Math.pow(f1, 1.25) * 0.86 * Math.min(1, collapseP * 2.4) * handoffFade;
+                  c.strokeStyle = q.color;
+                  c.lineWidth = lerp(2.2, 16.0, f1);
+                  c.beginPath();
+                  c.moveTo(Math.cos(a0) * quadR, Math.sin(a0) * quadR);
+                  c.lineTo(Math.cos(a1) * quadR, Math.sin(a1) * quadR);
+                  c.stroke();
+                }
+                c.restore();
+              }
+
+              drawMiniDiamondStar(c, px, py, starR, q.color, handoffFade, a);
+              c.save();
+              c.globalAlpha = handoffFade;
+              c.fillStyle = q.color;
+              c.beginPath();
+              c.arc(px, py, 7.5 * q.rScale * lerp(1, 0.78, collapseP), 0, Math.PI * 2);
+              c.fill();
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 6. ACT 2 — 高潮本体：峰速引爆 Google 2025 四色流光四芒星 + 四向微星尘 + 棱镜扫光
+       *    100% 忠实还原 gemini-color.svg 的四层官方光学渐变配方！
+       * ========================================================================== */
+      function fillOfficialFourColorSpark(lc, colorPhase = 0) {
+        // 严格还原官方 gemini-color.svg 的 4 层叠加渐变（在 0..24 坐标系内）
+        // 在展开前段允许极微小的流光色域漂移 (colorPhase -> 0)，锁合后 100.0% 归于官方原版精确坐标！
+        const drift = Math.sin(colorPhase * Math.PI) * 2.2;
+
+        // Layer 1: 官方湛蓝基调 #3186FF
+        lc.fillStyle = G_BLUE;
+        lc.fill(SPARK_PATH_2D);
+
+        // Layer 2: 左下翠绿流光 #08B962
+        const gGreen = lc.createLinearGradient(7 - drift, 15.5 + drift * 0.5, 11, 12);
+        gGreen.addColorStop(0, G_GREEN);
+        gGreen.addColorStop(1, "rgba(8, 185, 98, 0)");
+        lc.fillStyle = gGreen;
+        lc.fill(SPARK_PATH_2D);
+
+        // Layer 3: 左上炽红流光 #F94543
+        const gRed = lc.createLinearGradient(8 - drift * 0.6, 5.5 - drift * 0.5, 11.5, 11);
+        gRed.addColorStop(0, G_RED);
+        gRed.addColorStop(1, "rgba(249, 69, 67, 0)");
+        lc.fillStyle = gRed;
+        lc.fill(SPARK_PATH_2D);
+
+        // Layer 4: 左翼旭黄流光 #FABC12
+        const gYellow = lc.createLinearGradient(3.5, 13.5 + drift * 0.4, 17.5, 12);
+        gYellow.addColorStop(0, G_YELLOW);
+        gYellow.addColorStop(0.46, "rgba(250, 188, 18, 0)");
+        lc.fillStyle = gYellow;
+        lc.fill(SPARK_PATH_2D);
+      }
+
+      function renderLogoBuffer(t) {
+        const bw = logoBuf.width;
+        const bh = logoBuf.height;
+        const lc = logoCtx;
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, bw, bh);
+
+        if (t < 2.20) return;
+
+        const unit = (bw * 0.66) / 24;
+        const half = bw * 0.5;
+        const fullLockMix = CURVE.softSettle(seg(t, 3.30, 3.55));
+
+        lc.save();
+        lc.translate(half, half);
+
+        // (A) 峰速聚变瞬间：纯净湛蓝细光波环 + 十字星芒瞬闪 (2.24s -> 3.06s)
+        const waveP = CURVE.billiardOut(seg(t, 2.24, 3.06));
+        if (waveP > 0.001 && waveP < 0.999) {
+          lc.save();
+          lc.scale(unit, unit);
+          const waveR = lerp(1.8, 15.8, waveP);
+          lc.globalAlpha = (1 - waveP) * (1 - waveP) * 0.40;
+          lc.strokeStyle = G_BLUE;
+          lc.lineWidth = lerp(0.32, 0.05, waveP);
+          lc.beginPath();
+          lc.arc(0, 0, waveR, 0, Math.PI * 2);
+          lc.stroke();
+          lc.restore();
+        }
+
+        // (B) 启用 100% 官方原版 Gemini Spark 硬裁剪模具
+        lc.save();
+        lc.scale(unit, unit);
+        lc.translate(-SPARK_CX, -SPARK_CY);
+        lc.clip(SPARK_PATH_2D);
+
+        // 动态四色棱镜融合绘制：展开期带微幅流光波纹 + 中心星尖穿刺舒展遮罩
+        const armP = CURVE.armStretch(seg(t, 2.24, 3.36));
+        const colorFlow = 1 - CURVE.softSettle(seg(t, 2.24, 3.45));
+
+        if (fullLockMix < 0.999) {
+          // 在官方 Spark 模具内，用同步穿刺扩张的四芒星体做极其丝滑的“尖刺生长”揭示！
+          lc.save();
+          lc.translate(SPARK_CX, SPARK_CY);
+          // 四轴微幅非等比星芒绽放张力：先锐利穿刺出四条尖芒，再饱满丰润腰身！
+          const radialGrow = lerp(0.16, 1.04, armP);
+          lc.scale(radialGrow, radialGrow);
+          lc.translate(-SPARK_CX, -SPARK_CY);
+          fillOfficialFourColorSpark(lc, colorFlow);
+          lc.restore();
+        }
+
+        if (fullLockMix > 0.001) {
+          lc.save();
+          lc.globalAlpha = fullLockMix;
+          fillOfficialFourColorSpark(lc, colorFlow * 0.35);
+          lc.restore();
+        }
+
+        // 45° 钻石棱镜亮白高光斜掠 (3.76s -> 4.72s)
+        const sheenP = CURVE.liftShift(seg(t, 3.76, 4.72));
+        if (sheenP > 0.001 && sheenP < 0.999) {
+          const sweepPos = lerp(-6, 30, sheenP);
+          const sg = lc.createLinearGradient(sweepPos - 6.5, sweepPos - 6.5, sweepPos + 6.5, sweepPos + 6.5);
+          sg.addColorStop(0, "rgba(255,255,255,0)");
+          sg.addColorStop(0.5, "rgba(255,255,255,0.62)");
+          sg.addColorStop(1, "rgba(255,255,255,0)");
+          lc.save();
+          lc.globalAlpha = Math.sin(sheenP * Math.PI) * 0.85;
+          lc.fillStyle = sg;
+          lc.fillRect(0, 0, 24, 24);
+          lc.restore();
+        }
+
+        lc.restore(); // 结束 SPARK_PATH_2D 硬裁剪模具
+
+        // (C) 锁合瞬间极轻透的湛蓝微光星轮廓呼吸脉冲 (3.36s -> 3.96s)
+        const lockPulse = seg(t, 3.36, 3.96);
+        if (lockPulse > 0 && lockPulse < 1) {
+          const env = Math.sin(Math.pow(lockPulse, 0.55) * Math.PI);
+          const exp = 1 + 0.036 * CURVE.billiardOut(lockPulse);
+          lc.save();
+          lc.scale(unit * exp, unit * exp);
+          lc.translate(-SPARK_CX, -SPARK_CY);
+          lc.strokeStyle = "rgba(49, 134, 255, 0.30)";
+          lc.lineWidth = lerp(0.28, 0.05, lockPulse);
+          lc.globalAlpha = env * 0.85;
+          lc.stroke(SPARK_PATH_2D);
+          lc.restore();
+        }
+
+        // (D) 四向星尖穿刺到位瞬间逸出的 4 枚迷你四色菱形星尘（极克制、璀璨点睛！）
+        if (t >= 2.46 && t <= 3.68) {
+          lc.save();
+          lc.scale(unit, unit);
+          const tipSparks = [
+            { ux:  1, uy:  0, color: G_BLUE,   dt: 0.00 },
+            { ux:  0, uy:  1, color: G_GREEN,  dt: 0.04 },
+            { ux: -1, uy:  0, color: G_YELLOW, dt: 0.08 },
+            { ux:  0, uy: -1, color: G_RED,    dt: 0.02 },
+          ];
+          for (let i = 0; i < tipSparks.length; i++) {
+            const ts = tipSparks[i];
+            const sp = CURVE.billiardOut(seg(t, 2.52 + ts.dt, 3.48 + ts.dt));
+            if (sp > 0.005 && sp < 0.995) {
+              const dist = lerp(11.4, 15.6, sp);
+              const r = lerp(1.75, 0.30, sp);
+              const alpha = Math.sin(sp * Math.PI) * (1 - sp * 0.50) * 0.90;
+              drawMiniDiamondStar(lc, ts.ux * dist, ts.uy * dist, r, ts.color, alpha, 0);
+            }
+          }
+          lc.restore();
+        }
+
+        lc.restore();
+      }
+
+      /* ============================================================================
+       * 7. 完整单瞬时画面合成（Act 1 双子->四色坍缩 -> Act 2 四色星芒绽放 -> Act 3 Gemini）
+       * ========================================================================== */
+      function renderInstant(c, t) {
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+
+        // 1. 100% 干净透亮纯白底色
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, W, H);
+
+        // 2. Act 1 序幕（双子星轨 -> Google 四色星阵 -> 螺旋坍缩聚变冲峰）
+        renderAct1Prologue(c, t);
+
+        // 3. Act 2 & 3：Gemini 四色四芒星与官方定制 Google Sans "Gemini" 字标
+        if (t >= 2.20) {
+          const baseLogoSize = 264;
+
+          // 承接 Act 1 峰速顺时针旋转动量：-135° -> 0°，前段爆裂后段极其绵长丝滑归正！
+          const spinP = CURVE.starSpin(seg(t, 2.24, 4.38));
+          const rotRad = lerp((-135 * Math.PI) / 180, 0, spinP);
+
+          const scaleP = CURVE.starBloom(seg(t, 2.24, 3.88));
+          const scale = lerp(0.50, 1.0, scaleP);
+
+          // 在主旋转最后长尾自然顺势上抬 70px，零停顿衔接下方 Gemini 字标
+          const liftP = CURVE.liftShift(seg(t, 3.88, 4.86));
+          const logoX = W * 0.5;
+          const logoEndY = H * 0.5 - 70;
+          const logoY = lerp(H * 0.5, logoEndY, liftP);
+
+          renderLogoBuffer(t);
+          const drawSpan = baseLogoSize / 0.66;
+          c.save();
+          c.translate(logoX, logoY);
+          c.rotate(rotRad);
+          c.scale(scale, scale);
+          c.drawImage(logoBuf, -drawSpan * 0.5, -drawSpan * 0.5, drawSpan, drawSpan);
+          c.restore();
+
+          // 4. 正下方居中 100% 官方原版 Google Sans 定制矢量 "Gemini" 逐字破线浮起 (4.12s -> 5.12s)
+          if (t >= 4.12) {
+            // viewBox 高度 20 (y=2..22)，放大 4.15 倍 -> 实际大写 G 高度 83px，总宽度 324px，视觉气场完美对齐三部曲！
+            const textScale = 4.15;
+            const textOriginX = W * 0.5 - TEXT_CENTER_X * textScale;
+            const textTopY = logoEndY + baseLogoSize * 0.5 + 36;
+
+            const clipTop = Math.max(textTopY - 12, logoY + baseLogoSize * 0.5 * scale + 10);
+            const clipBottom = textTopY + 24.5 * textScale;
+            const clipH = Math.max(0, clipBottom - clipTop);
+
+            if (clipH > 1) {
+              c.save();
+              c.beginPath();
+              c.rect(W * 0.5 - 280, clipTop, 560, clipH);
+              c.clip();
+
+              for (let i = 0; i < GEMINI_LETTER_2D.length; i++) {
+                const delay = i * 0.032; // 6 个字母 32ms 流畅丝滑阶梯
+                const cp = CURVE.wordReveal(seg(t, 4.14 + delay, 4.94 + delay));
+                if (cp > 0.001) {
+                  const riseY = lerp(34, 0, cp);
+                  const alpha = clamp01(cp * 1.65);
+                  c.save();
+                  c.globalAlpha = alpha;
+                  c.translate(textOriginX, textTopY + riseY);
+                  c.scale(textScale, textScale);
+                  c.fillStyle = G_INK;
+                  c.fill(GEMINI_LETTER_2D[i], "evenodd");
+                  c.restore();
+                }
+              }
+              c.restore();
+            }
+          }
+        }
+
+        c.restore();
+      }
+
+      /* ============================================================================
+       * 8. 确定性离线渲染入口 window.renderAt(t) — 16 子帧物理亮度守恒 180° 动态模糊
+       * ========================================================================== */
+      function renderAt(t) {
+        const inFastWindow = t > 0.08 && t < 5.05;
+        if (!inFastWindow) {
+          renderInstant(ctx, t);
+          return;
+        }
+
+        let shutterFrac = 0.44;
+        if (t >= 1.72 && t <= 3.55) {
+          const peak = Math.sin(clamp01((t - 1.72) / 1.83) * Math.PI);
+          shutterFrac = 0.50 + 0.22 * peak;
+        }
+        const shutterSpan = shutterFrac / 60;
+        const SAMPLES = 16;
+
+        for (let i = 0; i < SAMPLES; i++) {
+          const frac = i / (SAMPLES - 1);
+          const ti = Math.max(0, t - shutterSpan * (1 - frac));
+          renderInstant(accumCtx, ti);
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1 / (i + 1);
+          ctx.drawImage(accumBuf, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      window.TOTAL_DURATION = TOTAL_DURATION;
+      window.renderAt = renderAt;
+      window.__ASSETS_READY__ = true;
+
+      renderAt(0);
+    })();
+  </script>
+</body>
+</html>
